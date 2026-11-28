@@ -75,12 +75,15 @@ export function ProntidaoSaude({ p, recuperacoes }: { p: Prontidao | null; recup
         <div className="flex items-center gap-4">
           <Anel valor={p.score} cor={cor} />
           <div>
-            <p className="text-h4 font-semibold" style={{ color: cor }}>{n?.titulo ?? "Sem noite medida"}</p>
+            <p className="text-h4 font-semibold" style={{ color: cor }}>
+              {n?.titulo ?? "Sem noite medida"}
+              {p.notaProvisoria && <span className="ml-2 align-middle text-caption font-medium text-warning">provisória</span>}
+            </p>
             <ul className="mt-1 space-y-0.5 text-caption text-muted-foreground">
               {p.fatores.length ? p.fatores.map((f) => (
-                <li key={f.sinal} className="tabular">
-                  <span className={cn("font-semibold", f.efeito <= -10 ? "text-warning" : f.efeito < 0 ? "text-foreground" : "text-success")}>
-                    {f.efeito < 0 ? `−${-f.efeito}` : "ok"}
+                <li key={`${f.sinal}-${f.texto}`} className="tabular">
+                  <span className={cn("font-semibold", f.aviso || f.efeito <= -10 ? "text-warning" : f.efeito < 0 ? "text-foreground" : "text-success")}>
+                    {f.aviso ? "!" : f.efeito < 0 ? `−${-f.efeito}` : "ok"}
                   </span>{" "}· {f.texto}
                 </li>
               )) : <li>Durma com o relógio para a nota sair de manhã.</li>}

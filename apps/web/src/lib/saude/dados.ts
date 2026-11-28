@@ -120,7 +120,10 @@ export interface Prontidao {
   score: number | null;
   nivel: "alto" | "moderado" | "baixo" | null;
   calibrando: boolean;
-  fatores: { sinal: string; texto: string; efeito: number }[];
+  /** aviso = informativo, sem efeito na nota (nota provisória, noite incompleta, VFC fraca, sono contraditório) */
+  fatores: { sinal: string; texto: string; efeito: number; aviso?: boolean }[];
+  /** saude23: noite_em_andamento | noite_incompleta | aguardando_sono | final */
+  notaProvisoria: boolean;
   carga: { aguda: number; cronicaSemana: number | null; razao: number | null };
   sono: { horas: number | null; fonte: string | null; acordar: string | null; deitar: string | null; regularidadeMin: number | null; noites: number };
 }
@@ -786,6 +789,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
         nivel: (x.nivel as Prontidao["nivel"]) ?? null,
         calibrando: !!x.calibrando,
         fatores: Array.isArray(x.fatores) ? (x.fatores as Prontidao["fatores"]) : [],
+        notaProvisoria: x.nota_provisoria === true,
         carga: { aguda: Number(c.aguda ?? 0), cronicaSemana: c.cronica_semana ?? null, razao: c.razao ?? null },
         sono: {
           horas: typeof s.horas === "number" ? s.horas : null, fonte: (s.fonte as string) ?? null,
