@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { mapearAchados, type Achado } from "@/lib/saude/achados";
 import type { PontoBpm } from "@/lib/saude/dados";
 
 /**
@@ -7,7 +8,7 @@ import type { PontoBpm } from "@/lib/saude/dados";
  * testes ortostáticos, ECGs com traçado, treinos e diário. Leitura com o client do usuário (RLS).
  */
 
-export interface NoiteRel { noite: string; sonoInicio: string | null; sonoFim: string | null; fcRepouso: number | null; vfc: number | null; temp: number | null }
+export interface NoiteRel { noite: string; sonoInicio: string | null; sonoFim: string | null; fcRepouso: number | null; vfc: number | null; temp: number | null; spo2: number | null; spo2Min: number | null; sonoSuspeito: string | null }
 export interface MalEstarRel { id: string; ts: string; fonte: "relógio" | "site"; situacao: string | null; sintomas: string[]; nota: string | null; serie: PontoBpm[] }
 export interface OrtoRel { ts: string; deitado: number | null; pico: number | null; m1: number | null; m3: number | null; sintomas: boolean }
 export interface EcgRel { id: string; ts: string; duracaoS: number; hz: number; amostras: number[] }
@@ -18,6 +19,8 @@ export interface RelatorioSaude {
   dias: number;
   geradoEm: string;
   noites: NoiteRel[];
+  /** positivos de triagem, de qualquer data; null = não foi possível consultar */
+  achados: Achado[] | null;
   malEstares: MalEstarRel[];
   ortostaticos: OrtoRel[];
   ecgs: EcgRel[];
@@ -35,7 +38,7 @@ export async function getRelatorioSaude(workspaceId: string, dias = 30, tz = "Am
   const supabase = createClient();
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
 
-  const [disp, noitesR, eventosR, regsR, ecgsR] = await Promise.all([
+  const [disp, noitesR, eventosR, regsR, ecgsR, achadosR, sonoR] = await Promise.all([
     supabase.from("saude_dispositivos").select("nome, versao_app").eq("workspace_id", workspaceId).is("revogado_em", null).limit(1),
     supabase.rpc("saude_noites", { p_workspace_id: workspaceId, p_dias: dias, p_tz: tz }),
     supabase.from("saude_eventos").select("id, tipo, inicio, fim, detalhes, nota, descartado").eq("workspace_id", workspaceId)
@@ -44,16 +47,22 @@ export async function getRelatorioSaude(workspaceId: string, dias = 30, tz = "Am
       .gte("ts", desde).in("tipo", ["malestar", "ortostatico"]).order("ts", { ascending: false }).limit(200),
     supabase.from("saude_ecgs").select("id, ts, duracao_s, hz, amostras_mv").eq("workspace_id", workspaceId)
       .gte("ts", desde).order("ts", { ascending: false }).limit(3),
+    supabase.rpc("saude_achados", { p_workspace_id: workspaceId }),
+    supabase.rpc("saude_sono", { p_workspace_id: workspaceId, p_dias: dias, p_tz: tz }),
   ]);
 
-  type NoiteRow = { noite: string; fc_repouso: number | null; vfc_noturna: number | null; temp_pele: number | null; sono_inicio: string | null; sono_fim: string | null };
+  type NoiteRow = { noite: string; fc_repouso: number | null; vfc_noturna: number | null; temp_pele: number | null; spo2_media: number | null; spo2_min: number | null; sono_inicio: string | null; sono_fim: string | null };
+  const suspeitos = new Map(((sonoR.data ?? []) as { noite: string; qualidade: string; motivo: string | null }[])
+    .filter((x) => x.qualidade === "suspeito").map((x) => [x.noite, x.motivo ?? "registro inconsistente"]));
   const noites: NoiteRel[] = ((noitesR.data ?? []) as NoiteRow[])
-    .filter((n) => n.fc_repouso != null || n.vfc_noturna != null)
+    .filter((n) => n.fc_repouso != null || n.vfc_noturna != null || n.spo2_min != null)
     .map((n) => ({
       noite: n.noite, sonoInicio: n.sono_inicio, sonoFim: n.sono_fim,
       fcRepouso: n.fc_repouso != null ? Math.round(n.fc_repouso) : null,
       vfc: n.vfc_noturna != null ? Math.round(n.vfc_noturna) : null,
       temp: n.temp_pele != null ? Math.round(n.temp_pele * 10) / 10 : null,
+      spo2: n.spo2_media != null ? Math.round(n.spo2_media) : null, spo2Min: n.spo2_min != null ? Math.round(n.spo2_min) : null,
+      sonoSuspeito: suspeitos.get(n.noite) ?? null,
     }))
     .reverse();
 
@@ -116,7 +125,7 @@ export async function getRelatorioSaude(workspaceId: string, dias = 30, tz = "Am
 
   const d = disp.data?.[0];
   return {
-    dias, geradoEm: new Date().toISOString(), noites, malEstares, ortostaticos, ecgs, treinos, diario,
+    dias, geradoEm: new Date().toISOString(), noites, achados: mapearAchados(achadosR), malEstares, ortostaticos, ecgs, treinos, diario,
     relogio: d ? { nome: d.nome, versao: d.versao_app } : null,
   };
 }

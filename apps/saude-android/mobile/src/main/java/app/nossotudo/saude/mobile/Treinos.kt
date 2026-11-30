@@ -216,8 +216,8 @@ private fun CartaoPerformance(d: JSONObject, treinos: List<JSONObject>, dias: In
             Estatistica(horasMin(vigoroso.toDouble()), "em intensidade vigorosa", Modifier.weight(1f))
             val restante = prontoEm?.let { ChronoUnit.MINUTES.between(java.time.Instant.now(), it) }
             Estatistica(
-                when { rec == null -> "—"; restante == null || restante <= 0 -> "concluída"; else -> "~${(restante / 60.0).roundToInt().coerceAtLeast(1)} h" },
-                "recuperação (estimativa)", Modifier.weight(1f),
+                when { rec == null -> "—"; restante == null || restante <= 0 -> "prazo encerrado"; else -> "~${(restante / 60.0).roundToInt().coerceAtLeast(1)} h" },
+                "recuperação estimada pelo modelo", Modifier.weight(1f),
             )
         }
         GraficoTendencia(
@@ -278,10 +278,10 @@ private fun CartaoIntensidade(d: JSONObject, treinos: List<JSONObject>) {
 }
 
 @Composable
-private fun CartaoRecuperacaoCardiaca(d: JSONObject) {
+internal fun CartaoRecuperacaoCardiaca(d: JSONObject) {
     val lista = d.optJSONArray("hrr").objetos()
     Cartao {
-        CabecalhoCartao("Recuperação cardíaca", Icons.Rounded.FavoriteBorder, T.Fc)
+        CabecalhoCartao("Queda estimada da FC após exercício", Icons.Rounded.FavoriteBorder, T.Fc)
         if (lista.isEmpty()) {
             TextoSec("Aparece depois de treinos fortes (FC no fim ≥ ${d.optInt("hrr_limiar", 135)} bpm). Ao encerrar, mantenha o relógio firme e fique parado ou caminhe devagar por 2 min.")
             return@Cartao
@@ -290,7 +290,7 @@ private fun CartaoRecuperacaoCardiaca(d: JSONObject) {
         val q = u.optInt("queda1")
         Row(verticalAlignment = Alignment.Bottom) {
             Text("${kotlin.math.abs(q)} bpm", style = T.Valor, color = T.Texto)
-            TextoSec("  ${if (q >= 0) "de queda" else "de subida"} em ~1 min · ${u.optString("modalidade", "treino")} ${diaDe(u.txt("inicio"))}", modifier = Modifier.padding(bottom = 3.dp))
+            TextoSec("  ${if (q >= 0) "de queda" else "de subida"} em ~1 min · ${u.optString("modalidade", "treino")} ${diaDe(u.txt("inicio"))}", modifier = Modifier.weight(1f).padding(bottom = 3.dp))
         }
         if (u.optString("qualidade") == "limitada") IndicadorQualidade("Poucas leituras nesses minutos", Estado.ATENCAO)
         if (lista.size >= 2) GraficoTendencia(lista.map { Ponto(diaDe(it.txt("inicio")), it.num("queda1"), it.optString("qualidade") == "limitada") }, T.Fc, { "${it.roundToInt()} bpm" }, barras = true, altura = 120.dp, vaoMinimo = 10.0, formatarEixo = { "${it.roundToInt()}" })

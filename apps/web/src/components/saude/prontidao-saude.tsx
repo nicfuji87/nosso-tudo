@@ -1,11 +1,12 @@
 import { BedDouble, Gauge, HeartPulse, TrendingDown } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { tituloProntidao } from "@/lib/saude/achados";
 import type { Prontidao } from "@/lib/saude/dados";
 
 const NIVEL = {
-  alto: { titulo: "Dentro do seu padrão", cor: "#3F9B52" },
-  moderado: { titulo: "Um pouco abaixo do seu padrão", cor: "#D9A21B" },
-  baixo: { titulo: "Abaixo do seu padrão", cor: "#E5536A" },
+  alto: { cor: "#3F9B52" },
+  moderado: { cor: "#D9A21B" },
+  baixo: { cor: "#E5536A" },
 } as const;
 
 /** Anel com a nota do dia (0–100). */
@@ -53,7 +54,7 @@ function Recuperacao({ lista }: { lista: { ts: string; modalidade: string | null
 
 export function ProntidaoSaude({ p, recuperacoes }: { p: Prontidao | null; recuperacoes: { ts: string; modalidade: string | null; queda1: number }[] }) {
   if (!p) return null;
-  const n = p.nivel ? NIVEL[p.nivel] : null;
+  const n = p.nivel && p.score != null ? NIVEL[p.nivel] : null;
   const cor = n?.cor ?? "#8A9097";
   const razao = p.carga.razao;
   return (
@@ -66,7 +67,7 @@ export function ProntidaoSaude({ p, recuperacoes }: { p: Prontidao | null; recup
             <Gauge className="size-5" style={{ color: cor }} /> Prontidão de hoje
           </h2>
           <p className="text-caption text-muted-foreground">
-            repouso, VFC, sono, carga e radar · prontidao-v1 · {p.calibrando ? "aprendendo o seu normal (repouso e VFC entram com 3 noites)" : "comparado com o seu normal"}
+            repouso, VFC, sono, carga e radar · prontidao-v2 · {p.score == null ? "sem nota hoje" : p.avaliacao === "experimental_provisoria" ? "nota experimental, referência provisória" : p.avaliacao === "experimental" ? "nota experimental, ainda não validada" : "comparado com o seu normal"}
           </p>
         </div>
       </div>
@@ -76,7 +77,7 @@ export function ProntidaoSaude({ p, recuperacoes }: { p: Prontidao | null; recup
           <Anel valor={p.score} cor={cor} />
           <div>
             <p className="text-h4 font-semibold" style={{ color: cor }}>
-              {n?.titulo ?? "Dados insuficientes hoje"}
+              {tituloProntidao(p)}
               {p.notaProvisoria && <span className="ml-2 align-middle text-caption font-medium text-warning">provisória</span>}
             </p>
             <ul className="mt-1 space-y-0.5 text-caption text-muted-foreground">

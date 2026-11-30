@@ -115,7 +115,10 @@ fun TelaHoje(nav: Nav, rolagem: ScrollState) {
             else CarregandoEsqueleto()
             return@TelaAba
         }
+        val informou: (String) -> Unit = { aviso = it; consulta.recarregar() }
+        BlocoAchados(d, informou)
         CartaoProntidaoPrincipal(d, nav)
+        CartaoSonoInconsistente(d, nav, informou)
         CartaoAtencao(d, nav)
         TituloSecao("Seus indicadores")
         GradeIndicadores(d, nav)
@@ -147,6 +150,8 @@ fun CarregandoEsqueleto() {
 
 private fun JSONObject.estadoProntidao() = estadoProntidao(
     txt("nivel"), txt("estado_nota"), optBoolean("nota_provisoria"), optJSONObject("entradas")?.num("sinais")?.roundToInt(),
+    txt("avaliacao"), optJSONObject("entradas")?.num("sinais_validos")?.roundToInt(),
+    optJSONObject("entradas")?.num("base_fc")?.roundToInt(), optJSONObject("entradas")?.num("base_vfc")?.roundToInt(),
 )
 
 fun corNivel(nivel: String?) = when (nivel) { "alto" -> T.Primaria; "moderado" -> T.Atencao; "baixo" -> T.Alerta; else -> T.TextoSec }
@@ -184,7 +189,7 @@ internal fun CartaoProntidaoPrincipal(d: JSONObject, nav: Nav, abertoInicial: Bo
             val sonoEstado = sono.txt("estado")
             val (sonoValor, sonoNota, sonoCor) = when (sonoEstado) {
                 "finalizado" -> Triple(sonoH?.let { horasMin(it * 60) } ?: "—", sonoH?.let { if (it < (sono.num("meta") ?: 7.0)) "abaixo da meta" else "na meta" } ?: "", if ((sonoH ?: 0.0) < (sono.num("meta") ?: 7.0)) T.Atencao else T.TextoSec)
-                "contraditorio" -> Triple(sonoH?.let { horasMin(it * 60) } ?: "—", "registro contraditório", T.Atencao)
+                "contraditorio" -> Triple("—", "dados inconsistentes", T.Atencao)
                 "parcial" -> Triple(sonoH?.let { horasMin(it * 60) } ?: "—", "dados parciais", T.Atencao)
                 "aguardando" -> Triple("…", "aguardando Samsung Health", T.TextoSec)
                 else -> Triple("—", "sem registro", T.TextoSec)
@@ -234,6 +239,7 @@ private fun ChipsConfianca(p: JSONObject, faltando: List<String>) {
             "media" -> Etiqueta("Confiança média", T.Atencao)
             "baixa" -> Etiqueta("Confiança baixa", T.Atencao)
         }
+        if (p.num("score") != null && p.txt("avaliacao") != null) Etiqueta("Nota experimental", T.TextoSec)
         if (p.optBoolean("referencia_provisoria", p.optBoolean("calibrando"))) Etiqueta("Referência provisória", T.TextoSec)
         if ("sono" in faltando && p.optJSONObject("sono")?.txt("estado") != "ausente") Etiqueta("Sono fora do cálculo", T.Atencao)
     }
@@ -254,16 +260,22 @@ private fun MiniSinal(rotulo: String, valor: String, nota: String, corNota: andr
 // ---------------------------------------------------------------- atenção
 
 @Composable
-private fun CartaoAtencao(d: JSONObject, nav: Nav) {
-    val itens = d.optJSONArray("atencao").objetos()
+internal fun CartaoAtencao(d: JSONObject, nav: Nav) {
+    // 1.0.3: a lista inteira (nada é cortado em silêncio); servidor antigo manda só "atencao"
+    val contraditorio = d.optJSONObject("prontidao")?.optJSONObject("sono")?.txt("estado") == "contraditorio"
+    val todos = (d.optJSONArray("atencao_todos") ?: d.optJSONArray("atencao")).objetos()
+        .filterNot { contraditorio && it.optString("id") == "sono-dado" } // tem cartão próprio
+    var verTodos by rememberSaveable { mutableStateOf(false) }
+    val itens = if (verTodos) todos else todos.take(2)
     Cartao {
         CabecalhoCartao("O que merece sua atenção", Icons.Rounded.TipsAndUpdates, T.Atencao)
         if (itens.isEmpty()) {
-            TextoSec("Nada fora do seu padrão hoje.")
+            TextoSec("Nenhum desvio do seu padrão hoje.")
         } else itens.forEach { a ->
             val acao = when (a.optString("alvo")) { "sono" -> "Ver sono"; "sync" -> "Ver sincronização"; "spo2" -> "Ver oxigenação"; else -> "Ver tendência" }
             CartaoInsight(a.optString("titulo"), a.optString("evidencia"), if (a.optString("nivel") == "info") Estado.NEUTRO else Estado.ATENCAO, acao) { abrirAlvo(nav, a.txt("alvo")) }
         }
+        if (todos.size > 2) LinkAcao(if (verTodos) "Mostrar menos" else "Ver todos (${todos.size})") { verTodos = !verTodos }
     }
 }
 
@@ -292,7 +304,7 @@ private fun GradeIndicadores(d: JSONObject, nav: Nav) {
         val v = alvo?.num(campo)
         var q: Pair<String, Estado>? = if (alvo != null && alvo.optString("noite") != hoje) "de ${noiteCurta(alvo.optString("noite"))}" to Estado.NEUTRO else null
         if (m == Metrica.SPO2 && alvo?.optString("spo2_qualidade") == "suspeita") q = "mín. ${alvo.num("spo2_min")?.roundToInt()}% suspeita" to Estado.ATENCAO
-        if (m == Metrica.SONO && alvo?.optString("sono_qualidade") == "suspeito") q = "registro contraditório" to Estado.ATENCAO
+        if (m == Metrica.SONO && alvo?.optString("sono_qualidade") == "suspeito") q = "dados inconsistentes" to Estado.ATENCAO
         if (m == Metrica.SONO && alvo?.optString("sono_estado") == "parcial") q = "dados parciais" to Estado.ATENCAO
         val varia = if (q == null) variacao(v, if (m == Metrica.SONO) 7.0 else normal, m) else null
         CartaoMetrica(m, v?.let { valorFmt(it, m) } ?: "—", varia, ultimos7(noites, campo), mod, qualidade = q,
@@ -413,7 +425,7 @@ private fun CartaoConfirmar(t: JSONObject, aoSalvar: (String) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Atividade detectada · ${noiteCurta(diaLocalDe(t.txt("inicio"))?.toString())}, ${horaDe(t.txt("inicio"))}–${horaDe(t.txt("fim"))}", style = T.Corpo.copy(fontWeight = FontWeight.SemiBold), color = T.Texto)
-                TextoSec("${t.optInt("minutos")} min · FC média ${t.optInt("fc_media")} · pico ${t.optInt("fc_max")} bpm", estilo = T.Legenda)
+                TextoSec(tempoDetectado(t.optInt("minutos"), t.num("decorrido_min")?.roundToInt(), t.num("limiar_fc")?.roundToInt(), t.num("sem_leitura_min")?.roundToInt()) + " · FC média ${t.optInt("fc_media")} · pico ${t.optInt("fc_max")} bpm", estilo = T.Legenda)
             }
         }
         if (podeSeparar) LinkAcao(if (separar) "Registrar como um treino só" else "Separar como no Samsung Health (${partes.size})") { separar = !separar }

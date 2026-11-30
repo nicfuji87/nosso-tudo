@@ -5,7 +5,7 @@ import type { Desvio, NivelRadar, PlacarRadar, RadarNoite } from "@/lib/saude/da
 const NIVEL: Record<NivelRadar | "sem", { rotulo: string; descricao: string; classe: string; ponto: string }> = {
   estresse: { rotulo: "Corpo sob estresse", descricao: "2 ou mais sinais fora do normal por 2 noites, ou 3 juntos.", classe: "bg-warning/12 text-warning border-warning/30", ponto: "bg-warning" },
   observar: { rotulo: "Observar", descricao: "Algum sinal fora do normal esta noite. Uma noite isolada costuma dizer pouco.", classe: "bg-info/10 text-info border-info/25", ponto: "bg-info" },
-  normal: { rotulo: "Dentro do seu normal", descricao: "Repouso, VFC, pele e SpO₂ dentro da sua faixa.", classe: "bg-success/10 text-success border-success/25", ponto: "bg-success" },
+  normal: { rotulo: "Dentro do seu normal", descricao: "Repouso, VFC, pele e SpO₂ média dentro da sua faixa. Compara só com você; resultados de triagem aparecem à parte.", classe: "bg-success/10 text-success border-success/25", ponto: "bg-success" },
   calibrando: { rotulo: "Conhecendo o seu normal", descricao: "O radar começa a comparar com 7 noites medidas e se firma em 28.", classe: "bg-secondary text-muted-foreground border-border", ponto: "bg-muted-foreground" },
   sem: { rotulo: "Sem noite medida hoje", descricao: "Durma com o relógio: com 3 h ou mais de leitura entre 22h e 8h, o radar avalia a noite.", classe: "bg-secondary text-muted-foreground border-border", ponto: "bg-muted-foreground" },
 };

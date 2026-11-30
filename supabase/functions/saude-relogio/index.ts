@@ -29,6 +29,7 @@ import { createClient, type SupabaseClient } from "jsr:@supabase/supabase-js@2";
  *            passos, Energy Score, corpo (dias = 7 | 30 | 90)
  *   sono     { segredo, noite?, dias? } → sessões canônicas (sono-v1) + estágios da noite escolhida (linha do tempo)
  *   treino_detalhe { segredo, id } → um treino com a curva de FC por minuto, zonas e recuperação
+ *   acompanhar { segredo, alvo: achado|sono, alvo_id, resposta, nota? } → o que a pessoa informou (só inclusão; não muda o dado original)
  *   perfil   { segredo, salvar? } → perfil esportivo (FC máx. manual, metas) e estado dos aparelhos
  *   hoje (app 1.0+) também devolve: sincronizacao, sono_noite, serie (8 noites), atencao (até 2 itens), semana
  *
@@ -264,7 +265,9 @@ async function seriesSaude(admin: SupabaseClient, ws: string, dias: number) {
       // mínima de pulso isolada abaixo de 85% costuma ser artefato (movimento, pulseira frouxa); só vale se repetir
       spo2_qualidade: spmin == null ? null : spmin < 85 ? "suspeita" : "valida",
       pele: nnum(x.temp_pele), fonte_temp: x.fonte_temp ?? null,
-      sono_h: sn ? h2(Number(sn.dormido_min)) : null, sono_cama_h: sn ? h2(Number(sn.duracao_min)) : null,
+      // v17: sono suspeito não é duração confiável; o valor importado segue em sono_h_bruto e na ação "sono"
+      sono_h: sn && sn.qualidade !== "suspeito" ? h2(Number(sn.dormido_min)) : null, sono_h_bruto: sn ? h2(Number(sn.dormido_min)) : null,
+      sono_cama_h: sn ? h2(Number(sn.duracao_min)) : null,
       sono_qualidade: sn?.qualidade ?? null, sono_estado: sn?.estado ?? null, sono_motivo: sn?.motivo ?? null,
       sono_estimado_h: !sn && x.sono_inicio && x.sono_fim
         ? um((new Date(String(x.sono_fim)).getTime() - new Date(String(x.sono_inicio)).getTime()) / 3_600_000) : null,
@@ -275,7 +278,7 @@ async function seriesSaude(admin: SupabaseClient, ws: string, dias: number) {
     if (vistas.has(String(sn.noite))) continue;
     noites.push({
       noite: sn.noite, fc: null, vfc: null, vfc_janelas: null, spo2: null, spo2_min: null, spo2_qualidade: null, pele: null,
-      fonte_temp: null, sono_h: h2(Number(sn.dormido_min)), sono_cama_h: h2(Number(sn.duracao_min)),
+      fonte_temp: null, sono_h: sn.qualidade !== "suspeito" ? h2(Number(sn.dormido_min)) : null, sono_h_bruto: h2(Number(sn.dormido_min)), sono_cama_h: h2(Number(sn.duracao_min)),
       sono_qualidade: sn.qualidade ?? null, sono_estado: sn.estado ?? null, sono_motivo: sn.motivo ?? null, sono_estimado_h: null,
     });
   }
@@ -294,8 +297,8 @@ async function seriesSaude(admin: SupabaseClient, ws: string, dias: number) {
 
 type Atencao = { id: string; titulo: string; evidencia: string; alvo: string; nivel: "atencao" | "info" };
 
-/** Até 2 pontos de atenção, do mais importante ao menos. Só o que tem evidência; sem relação de causa. */
-function pontosAtencao(pront: L | null, radar: L | null, noites: L[], sync: L[]): Atencao[] {
+/** Todos os pontos de atenção, do mais importante ao menos. Só o que tem evidência; sem relação de causa. */
+function pontosAtencao(pront: L | null, radar: L | null, noites: L[], sync: L[], temTriagemApneia: boolean): Atencao[] {
   const out: Atencao[] = [];
   const hoje = hojeLocal();
   const ultima = noites.at(-1);
@@ -312,8 +315,8 @@ function pontosAtencao(pront: L | null, radar: L | null, noites: L[], sync: L[])
   if (sono.estado === "contraditorio" || sono.estado === "parcial" || sono.estado === "aguardando") {
     out.push({
       id: "sono-dado", nivel: "info", alvo: "sono",
-      titulo: sono.estado === "contraditorio" ? "Sono de hoje com registro contraditório" : "Sono de hoje ainda incompleto",
-      evidencia: String(sono.motivo ?? "") + " — a prontidão foi calculada sem ele.",
+      titulo: sono.estado === "contraditorio" ? "Dados do sono inconsistentes" : "Sono de hoje ainda incompleto",
+      evidencia: String(sono.motivo ?? "") + " — o sono não entra na avaliação de hoje.",
     });
   }
   const fc = nnum(radar?.fc), fcn = nnum(radar?.fc_normal), vfc = nnum(radar?.vfc), vfcn = nnum(radar?.vfc_normal);
@@ -338,10 +341,16 @@ function pontosAtencao(pront: L | null, radar: L | null, noites: L[], sync: L[])
     id: "sono-curto", nivel: "atencao", alvo: "sono", titulo: "Sono abaixo da meta",
     evidencia: `${Math.floor(sonoH)} h ${String(Math.round((sonoH % 1) * 60)).padStart(2, "0")} min dormidos; a meta é 7 h.`,
   });
-  const quedas = noites.slice(-14).filter((n) => nnum(n.spo2_min) != null && Number(n.spo2_min) < 88).length;
+  // v17: janela de 14 dias de calendário (antes dizia "14 noites" consultando 10) e só noites com medição
+  const desde14 = diaLocal(Date.now() - 13 * DIA);
+  const comSpo2 = noites.filter((n) => String(n.noite) >= desde14 && nnum(n.spo2_min) != null);
+  const quedas = comSpo2.filter((n) => Number(n.spo2_min) < 88).length;
+  const dm = (x: string) => x.split("-").reverse().slice(0, 2).join("/");
   if (quedas >= 3) out.push({
-    id: "spo2", nivel: "atencao", alvo: "spo2", titulo: "Quedas de SpO₂ em várias noites",
-    evidencia: `Mínima abaixo de 88% em ${quedas} das últimas 14 noites. Uma queda isolada no pulso costuma ser ruído; repetidas, valem o teste de apneia do Samsung Health Monitor.`,
+    id: "spo2", nivel: "atencao", alvo: "spo2", titulo: "Mínimas de SpO₂ baixas em várias noites",
+    evidencia: `Alguma mínima abaixo de 88% em ${quedas} de ${comSpo2.length} noites com medição (${dm(desde14)} a ${dm(hoje)}). ` +
+      "A mínima não informa quanto a queda durou e pode ser ruído do pulso. " +
+      (temTriagemApneia ? "Leve ao médico junto com o resultado da triagem de apneia." : "Se continuar se repetindo, converse com um médico."),
   });
   const agora = Date.now();
   for (const d of sync) {
@@ -353,7 +362,7 @@ function pontosAtencao(pront: L | null, radar: L | null, noites: L[], sync: L[])
       evidencia: `Última vez há ${Math.round((agora - new Date(t).getTime()) / 3_600_000)} h.`,
     });
   }
-  return out.slice(0, 2);
+  return out;
 }
 
 const TIPOS = new Set(["checkin", "habito", "respiracao", "ecg", "malestar", "ortostatico"]);
@@ -461,21 +470,38 @@ Deno.serve(async (req) => {
         };
       });
     const media = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : null);
-    const [series, sync, painel14] = await Promise.all([
-      seriesSaude(admin, ws, 8),
+    // v17: minutos da atividade detectada = minutos com FC ≥ 100; o resto é abaixo do limiar ou sem leitura
+    const detalhados = await Promise.all(sugeridos.map(async (t) => {
+      const decorrido = Math.round((ms(t.fim) - ms(t.inicio)) / 60_000);
+      const { count, error } = await admin.from("saude_bpm_minuto").select("minuto", { count: "exact", head: true }).eq("workspace_id", ws)
+        .gte("minuto", String(t.inicio)).lt("minuto", String(t.fim));
+      return { ...t, decorrido_min: decorrido, limiar_fc: 100, sem_leitura_min: error || count == null ? null : Math.max(0, decorrido - count) };
+    }));
+    const [series, sync, painel14, achadosR, confirmaR] = await Promise.all([
+      seriesSaude(admin, ws, 14),
       sincronizacao(admin, ws),
       admin.rpc("saude_treinos_painel", { p_workspace_id: ws, p_dias: 14, p_tz: TZ }),
+      admin.rpc("saude_achados", { p_workspace_id: ws }),
+      admin.from("saude_acompanhamentos").select("resposta, informado_em").eq("workspace_id", ws).eq("alvo", "sono").eq("alvo_id", hojeLocal())
+        .order("id", { ascending: false }).limit(1).maybeSingle(),
     ]);
+    // null = servidor sem a saude25 (o app não mostra o bloco); [] = nenhum achado
+    const achados = achadosR.error ? null : ((achadosR.data ?? []) as Linha[]);
+    const atencao = pontosAtencao(prontR, radar, series.noites as L[], sync as L[], (achados ?? []).some((x) => x.tipo === "apneia"));
     const sonoNoite = series.sonos.at(-1) ?? null;
     const semana = painel14.data ? resumoTreinos(painel14.data as Parameters<typeof resumoTreinos>[0], prontR, 7) : null;
     return json({
       ok: true,
-      versao_api: 12,
+      versao_api: 13,
       sincronizacao: sync,
       sono_noite: sonoNoite ? { ...sonoNoite, e_de_hoje: sonoNoite.noite === hojeLocal() } : null,
-      serie: { noites: series.noites, passos: series.passos, energia: series.energia },
+      serie: { noites: series.noites.slice(-10), passos: series.passos, energia: series.energia },
       normais: radar ? { fc: radar.fc_normal ?? null, vfc: radar.vfc_normal ?? null, pele: radar.temp_normal ?? null, spo2: radar.spo2_normal ?? null, base: radar.base ?? null } : null,
-      atencao: pontosAtencao(prontR, radar, series.noites as L[], sync as L[]),
+      achados,
+      sono_confirmacao: confirmaR.error ? undefined : confirmaR.data ?? null, // sem a tabela, a chave não vai
+      // o app 1.0.2 mostra "atencao" (até 2); o 1.0.3 usa a lista inteira
+      atencao: atencao.slice(0, 2),
+      atencao_todos: atencao,
       semana: semana ? { ...semana.semana, ultimos7: semana.ultimos7, por_dia: semana.por_dia, zonas_bpm: semana.zonas_bpm } : null,
       radar,
       noite: noites.at(-1) ?? null,
@@ -489,7 +515,7 @@ Deno.serve(async (req) => {
         return p.length ? { hoje: hojeP ? Number(hojeP.dados.total) : null, media7: Math.round(media(p.slice(0, 7).map((r) => Number(r.dados.total) || 0)) ?? 0) } : null;
       })(),
       corpo: (((extrasR.data ?? []) as { tipo: string; inicio: string; dados: Linha }[]).find((r) => r.tipo === "corpo") ?? null),
-      treinos: sugeridos,
+      treinos: detalhados,
       agora: new Date().toISOString(),
     });
   }
@@ -617,8 +643,9 @@ Deno.serve(async (req) => {
     if (!disp) return json({ erro: "nao_vinculado" }, 403);
     const ws = disp.workspace_id;
     const dias = Math.min(120, Math.max(7, Math.round(nnum(corpo.dias) ?? 30)));
-    const [series, noitesR, radarR, samR, prontR] = await Promise.all([
+    const [series, achadosR, noitesR, radarR, samR, prontR] = await Promise.all([
       seriesSaude(admin, ws, dias),
+      admin.rpc("saude_achados", { p_workspace_id: ws }),
       admin.rpc("saude_noites", { p_workspace_id: ws, p_dias: 1, p_tz: TZ }),
       admin.rpc("saude_radar", { p_workspace_id: ws, p_tz: TZ }),
       admin.from("saude_samsung").select("tipo, inicio, dados").eq("workspace_id", ws)
@@ -639,6 +666,7 @@ Deno.serve(async (req) => {
       ok: true,
       dias,
       noites: series.noites,
+      achados: achadosR.error ? null : achadosR.data ?? [],
       radar: r,
       radar_noites: radarNoites,
       normais: r ? { fc: n(r.fc_normal), vfc: n(r.vfc_normal), pele: n(r.temp_normal), spo2: n(r.spo2_normal), base: n(r.base), nivel: r.nivel } : null,
@@ -650,6 +678,24 @@ Deno.serve(async (req) => {
       prontidao: prontR,
       agora: new Date().toISOString(),
     });
+  }
+
+  // ------------------------------------------------------------ acompanhar (o que a pessoa informou; só inclusão)
+  if (acao === "acompanhar") {
+    if (!disp) return json({ erro: "nao_vinculado" }, 403);
+    const alvo = String(corpo.alvo ?? ""), alvoId = String(corpo.alvo_id ?? ""), resposta = String(corpo.resposta ?? "");
+    const validas: Record<string, string[]> = { achado: ["pendente", "em_acompanhamento", "avaliado"], sono: ["dormi_normal", "dormi_mal", "nao_sei"] };
+    if (!validas[alvo]?.includes(resposta)) return json({ erro: "resposta_invalida" }, 400);
+    if (alvo === "sono" && !/^\d{4}-\d{2}-\d{2}$/.test(alvoId)) return json({ erro: "alvo_invalido" }, 400);
+    if (alvo === "achado") {
+      const { data } = await admin.rpc("saude_achados", { p_workspace_id: disp.workspace_id });
+      if (!((data ?? []) as L[]).some((x) => x.uid === alvoId)) return json({ erro: "nao_encontrado" }, 404);
+    }
+    const { error } = await admin.from("saude_acompanhamentos").insert({
+      workspace_id: disp.workspace_id, profile_id: disp.profile_id, alvo, alvo_id: alvoId, resposta,
+      nota: typeof corpo.nota === "string" && corpo.nota.trim() ? corpo.nota.trim().slice(0, 500) : null,
+    });
+    return error ? json({ erro: "falha_gravar" }, 500) : json({ ok: true });
   }
 
   // ------------------------------------------------------------ evento (diário pelo celular)

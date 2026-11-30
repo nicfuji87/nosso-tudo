@@ -39,7 +39,7 @@ function Hipnograma({ inicio, fim, estagios }: { inicio: string; fim: string; es
   );
 }
 
-export function SamsungSaude({ s }: { s: Samsung }) {
+export function SamsungSaude({ s, sonoInconsistente = false }: { s: Samsung; sonoInconsistente?: boolean }) {
   if (!s.conectado) {
     return (
       <div className="flex items-start gap-3">
@@ -64,8 +64,8 @@ export function SamsungSaude({ s }: { s: Samsung }) {
         </div>
         <div className="rounded-xl border border-border/70 p-3">
           <p className="flex items-center gap-1.5 text-caption text-muted-foreground"><Moon className="size-3.5 text-[#6E7FE0]" /> Sono</p>
-          <p className="tabular text-h3 font-semibold">{dormido != null ? dur(dormido) : "—"}</p>
-          <p className="text-caption text-muted-foreground">{sono?.nota != null ? `nota ${sono.nota}` : "dormindo de fato"}</p>
+          <p className="tabular text-h3 font-semibold">{dormido != null && !sonoInconsistente ? dur(dormido) : "—"}</p>
+          <p className="text-caption text-muted-foreground">{sonoInconsistente ? "dados inconsistentes · registro original abaixo" : sono?.nota != null ? `nota ${sono.nota}` : "dormindo de fato"}</p>
         </div>
         <div className="rounded-xl border border-border/70 p-3">
           <p className="flex items-center gap-1.5 text-caption text-muted-foreground"><Droplets className="size-3.5 text-[#1FA9B0]" /> SpO₂ noturno</p>
