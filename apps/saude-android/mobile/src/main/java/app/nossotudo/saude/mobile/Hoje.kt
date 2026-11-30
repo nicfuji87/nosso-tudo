@@ -145,33 +145,25 @@ fun CarregandoEsqueleto() {
 
 // ---------------------------------------------------------------- prontidão
 
-private fun tituloNivel(nivel: String?) = when (nivel) {
-    "alto" -> "Recuperação dentro do habitual"
-    "moderado" -> "Recuperação um pouco abaixo do habitual"
-    "baixo" -> "Recuperação abaixo do habitual"
-    else -> "Dados insuficientes hoje"
-}
-private fun textoNivel(nivel: String?) = when (nivel) {
-    "alto" -> "Seus indicadores da noite estão no seu padrão pessoal."
-    "moderado" -> "Alguns indicadores ficaram abaixo do seu padrão. Ajuste a intensidade ao que sentir."
-    "baixo" -> "Seus indicadores sugerem priorizar descanso e atividades leves hoje."
-    else -> "Sem repouso e VFC desta noite não dá para calcular a prontidão. Durma com o relógio no pulso."
-}
+private fun JSONObject.estadoProntidao() = estadoProntidao(
+    txt("nivel"), txt("estado_nota"), optBoolean("nota_provisoria"), optJSONObject("entradas")?.num("sinais")?.roundToInt(),
+)
+
 fun corNivel(nivel: String?) = when (nivel) { "alto" -> T.Primaria; "moderado" -> T.Atencao; "baixo" -> T.Alerta; else -> T.TextoSec }
 
 @Composable
-private fun CartaoProntidaoPrincipal(d: JSONObject, nav: Nav) {
+internal fun CartaoProntidaoPrincipal(d: JSONObject, nav: Nav, abertoInicial: Boolean = false) {
     val p = d.optJSONObject("prontidao") ?: JSONObject()
-    val nivel = p.txt("nivel")
+    val ep = p.estadoProntidao()
     val score = p.num("score")?.roundToInt()
-    val cor = corNivel(nivel)
-    var aberto by rememberSaveable { mutableStateOf(false) }
+    val cor = corNivel(ep.nivel)
+    var aberto by rememberSaveable { mutableStateOf(abertoInicial) }
     val normais = d.optJSONObject("normais")
     val ent = p.optJSONObject("entradas") ?: JSONObject()
     val sono = p.optJSONObject("sono") ?: JSONObject()
     val faltando = p.optJSONArray("faltando").textos()
 
-    Cartao(onClick = { aberto = !aberto }, padding = T.e5, descricao = "Prontidão ${score ?: "sem nota"} de 100. ${tituloNivel(nivel)}. Toque para ver como foi calculada.") {
+    Cartao(onClick = { aberto = !aberto }, padding = T.e5, descricao = "Prontidão ${score?.let { "$it de 100" } ?: "sem nota"}. ${ep.titulo}. Toque para ver como foi calculada.") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Minha prontidão", style = T.Rotulo, color = T.TextoSec, modifier = Modifier.weight(1f))
             Icon(if (aberto) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = T.TextoSec)
@@ -180,8 +172,8 @@ private fun CartaoProntidaoPrincipal(d: JSONObject, nav: Nav) {
             AnelProntidao(score, cor)
             Spacer(Modifier.width(T.e4))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(tituloNivel(nivel), style = T.TituloCartao, color = cor)
-                Text(textoNivel(nivel), style = T.Descricao, color = T.TextoSec)
+                Text(ep.titulo, style = T.TituloCartao, color = if (ep.etiqueta != null) T.Atencao else cor)
+                Text(ep.texto, style = T.Descricao, color = T.TextoSec)
                 ChipsConfianca(p, faltando)
             }
         }
@@ -212,12 +204,16 @@ private fun CartaoProntidaoPrincipal(d: JSONObject, nav: Nav) {
                 Text("Como foi calculada", style = T.Rotulo, color = T.TextoSec)
                 p.optJSONArray("fatores").objetos().forEach { f ->
                     val ef = f.optInt("efeito")
+                    val aviso = f.optBoolean("aviso")
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(f.optString("texto"), style = T.Descricao, color = T.Texto, modifier = Modifier.weight(1f))
-                        Text(if (ef < 0) "−${-ef}" else "0", style = T.Descricao.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = if (ef <= -10) T.Atencao else T.TextoSec)
+                        Text(f.optString("texto"), style = T.Descricao, color = T.Texto, modifier = Modifier.weight(1f).padding(end = 10.dp))
+                        Text(if (aviso) "!" else if (ef < 0) "−${-ef}" else "0", style = T.Descricao.copy(fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum"), color = if (aviso || ef <= -10) T.Atencao else T.TextoSec)
                     }
                 }
-                p.txt("confianca_motivo")?.let { TextoSec("Confiança ${p.optString("confianca")}: $it", estilo = T.Legenda) }
+                p.txt("confianca_motivo")?.let { m ->
+                    val c = when (val x = p.txt("confianca")) { "media" -> "média"; else -> x }
+                    TextoSec(if (c != null) "Confiança $c: $m" else m, estilo = T.Legenda)
+                }
                 if (faltando.isNotEmpty()) TextoSec("Fora do cálculo: ${faltando.joinToString { mapOf("sono" to "sono", "vfc" to "VFC", "repouso" to "FC de repouso")[it] ?: it }}" + (sono.txt("motivo")?.let { " — $it" } ?: ""))
                 TextoSec(
                     "Índice próprio (${p.optString("algoritmo")}), não é medida clínica. Parte de 100 e desconta desvios do seu padrão: " +
@@ -333,15 +329,8 @@ private fun GradeIndicadores(d: JSONObject, nav: Nav) {
 // ---------------------------------------------------------------- próximo treino, noite e semana
 
 @Composable
-private fun CartaoProximoTreino(d: JSONObject, nav: Nav) {
-    val p = d.optJSONObject("prontidao")
-    val nivel = p?.txt("nivel")
-    val texto = when (nivel) {
-        "baixo" -> "Sua recuperação estimada está abaixo do habitual. Técnica ou atividade leve combinam melhor com hoje."
-        "moderado" -> "Alguns indicadores abaixo do seu padrão. Se treinar, ajuste a intensidade pela sensação."
-        "alto" -> "Seus indicadores estão no seu padrão pessoal."
-        else -> "Sem dados suficientes desta noite para uma sugestão."
-    }
+internal fun CartaoProximoTreino(d: JSONObject, nav: Nav) {
+    val texto = (d.optJSONObject("prontidao") ?: JSONObject()).estadoProntidao().sugestaoTreino
     Cartao {
         CabecalhoCartao("Planejando seu próximo treino?", Icons.Rounded.FitnessCenter, T.TextoSec)
         Text(texto, style = T.Corpo, color = T.Texto)
