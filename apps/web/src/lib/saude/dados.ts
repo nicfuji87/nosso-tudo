@@ -1,3 +1,4 @@
+import { mapearAchados, type Achado, type Avaliacao } from "@/lib/saude/achados";
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 
@@ -119,13 +120,15 @@ export interface RadarNoite {
 export interface Prontidao {
   score: number | null;
   nivel: "alto" | "moderado" | "baixo" | null;
+  /** saude25; null = servidor anterior */
+  avaliacao: Avaliacao | null;
   calibrando: boolean;
   /** aviso = informativo, sem efeito na nota (nota provisória, noite incompleta, VFC fraca, sono contraditório) */
   fatores: { sinal: string; texto: string; efeito: number; aviso?: boolean }[];
   /** saude23: noite_em_andamento | noite_incompleta | aguardando_sono | final */
   notaProvisoria: boolean;
   carga: { aguda: number; cronicaSemana: number | null; razao: number | null };
-  sono: { horas: number | null; fonte: string | null; acordar: string | null; deitar: string | null; regularidadeMin: number | null; noites: number };
+  sono: { horas: number | null; estado: string | null; fonte: string | null; acordar: string | null; deitar: string | null; regularidadeMin: number | null; noites: number };
 }
 /** Placar do radar contra os dias em que você marcou "fiquei doente". */
 export interface PlacarRadar { episodios: number; avisadosAntes: number; avisos: number; avisosSemNada: number }
@@ -137,6 +140,8 @@ export interface Treino {
   inicio: string;
   fim: string;
   minutos: number;
+  /** minutos sem batimento dentro de uma atividade sugerida (null = não calculado) */
+  semLeitura?: number | null;
   fcMedia: number | null;
   fcMax: number | null;
   zonas: Zonas | null;
@@ -218,6 +223,8 @@ export interface PainelSaude {
   bateria: Bateria;
   samsung: Samsung;
   prontidao: Prontidao | null;
+  /** resultados positivos de triagem; null = servidor sem a saude25 */
+  achados: Achado[] | null;
   /** tendência da recuperação pós-treino (queda em ~1 min), mais antigo primeiro */
   recuperacoes: { ts: string; modalidade: string | null; queda1: number }[];
 }
@@ -296,7 +303,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
   const desde24h = new Date(agora - 24 * 3600_000).toISOString();
   const desde60d = new Date(agora - 60 * 86_400_000).toISOString();
 
-  const [disp, bpm, vfc24, regs, ecgs, noitesR, treinosR, eventosR, radarR, estadosR, samsungR, raroR, prontR] = await Promise.all([
+  const [disp, bpm, vfc24, regs, ecgs, noitesR, treinosR, eventosR, radarR, estadosR, samsungR, raroR, prontR, achadosR] = await Promise.all([
     supabase
       .from("saude_dispositivos")
       .select("id, nome, modelo, criado_em, ultimo_envio_em, versao_app, bateria_pct, carregando, no_pulso, ultima_leitura_em, estado_em, diagnostico")
@@ -349,6 +356,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       .order("inicio", { ascending: false })
       .limit(200),
     supabase.rpc("saude_prontidao", { p_workspace_id: workspaceId, p_tz: tz }),
+    supabase.rpc("saude_achados", { p_workspace_id: workspaceId }),
   ]);
 
   // ---- dispositivos
@@ -520,6 +528,12 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       origem: null, recuperacao: null, calorias: null,
     });
   }
+  // minutos sem batimento dentro de cada atividade sugerida (o total do detector conta só minutos com FC ≥ 100)
+  await Promise.all(treinos.map(async (t) => {
+    const { count, error } = await supabase.from("saude_bpm_minuto").select("minuto", { count: "exact", head: true })
+      .eq("workspace_id", workspaceId).gte("minuto", t.inicio).lt("minuto", t.fim);
+    t.semLeitura = error || count == null ? null : Math.max(0, Math.round((ms(t.fim) - ms(t.inicio)) / 60_000) - count);
+  }));
   const confirmados = treinosEv.filter((e) => !e.descartado && agora - ms(e.inicio) < 15 * 86_400_000);
   type ResumoRow = { idx: number; minutos: number; fc_media: number | null; fc_max: number | null; z_leve: number; z_moderado: number; z_intenso: number; z_maximo: number; carga: number };
   const resumos = confirmados.length
@@ -778,7 +792,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
     noites, ultimaNoite, noitesBase: noitesValidas.length, desvioFc, desvioVfc, desvioTemp, radar, placar,
     treinos, carga7d, carga7dAnterior, eventos, registros, malEstares,
     ecgs: (ecgs.data ?? []).map((e) => ({ id: e.id, ts: e.ts, duracaoS: e.duracao_s, hz: e.hz })),
-    qualidade, insights, linhaDoTempo, bateria, samsung,
+    qualidade, insights, linhaDoTempo, bateria, samsung, achados: mapearAchados(achadosR),
     prontidao: (() => {
       const x = prontR.data as Record<string, unknown> | null;
       if (!x || typeof x !== "object") return null;
@@ -787,12 +801,13 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       return {
         score: typeof x.score === "number" ? x.score : null,
         nivel: (x.nivel as Prontidao["nivel"]) ?? null,
+        avaliacao: (x.avaliacao as Prontidao["avaliacao"]) ?? null,
         calibrando: !!x.calibrando,
         fatores: Array.isArray(x.fatores) ? (x.fatores as Prontidao["fatores"]) : [],
         notaProvisoria: x.nota_provisoria === true,
         carga: { aguda: Number(c.aguda ?? 0), cronicaSemana: c.cronica_semana ?? null, razao: c.razao ?? null },
         sono: {
-          horas: typeof s.horas === "number" ? s.horas : null, fonte: (s.fonte as string) ?? null,
+          horas: typeof s.horas === "number" ? s.horas : null, estado: (s.estado as string) ?? null, fonte: (s.fonte as string) ?? null,
           acordar: (s.acordar as string) ?? null, deitar: (s.deitar as string) ?? null,
           regularidadeMin: typeof s.regularidade_min === "number" ? s.regularidade_min : null, noites: Number(s.noites ?? 0),
         },

@@ -112,7 +112,7 @@ private val EXPLICA = mapOf(
     Metrica.FC to "Menor média da noite medida pelo relógio. Subir 3+ bpm acima do seu normal por 2 noites costuma acompanhar treino pesado, sono curto, álcool ou início de infecção — sem causa definida.",
     Metrica.VFC to "RMSSD dos intervalos entre batimentos durante o sono, só de trechos com boa captação. Maior costuma ser melhor; compare apenas com você mesmo.",
     Metrica.SONO to "Tempo dormido (profundo + REM + leve) do Samsung Health — não inclui acordado nem tempo sem fase. A meta é 7 h.",
-    Metrica.SPO2 to "Média noturna do Samsung Health. Mínimas isoladas no pulso costumam ser artefato (movimento, pulseira frouxa); quedas repetidas em várias noites valem o teste de apneia do Samsung Health Monitor.",
+    Metrica.SPO2 to "Média noturna do Samsung Health. Mínimas isoladas no pulso podem ser artefato (movimento, pulseira frouxa) e não informam quanto a queda durou; se repetirem em várias noites, converse com um médico.",
     Metrica.PELE to "Mediana da temperatura da pele durante o sono. O que importa é a diferença para o seu normal: +0,5 °C ou mais junto com repouso alto merece observação.",
     Metrica.PASSOS to "Total diário do Samsung Health. 7.000 a 10.000 passos por dia já trazem a maior parte do benefício.",
     Metrica.ENERGIA to "Índice da Samsung (não é calculado pelo Saúde NT). Útil para comparar com a sua prontidão.",
@@ -145,7 +145,7 @@ fun TelaSaude(nav: Nav, rolagem: ScrollState) {
 // ---------------------------------------------------------------- radar
 
 @Composable
-private fun CartaoRadar(d: JSONObject, nav: Nav) {
+internal fun CartaoRadar(d: JSONObject, nav: Nav) {
     val noites = d.optJSONArray("noites").objetos()
     val normais = d.optJSONObject("normais")
     val hoje = LocalDate.now().toString()
@@ -156,7 +156,7 @@ private fun CartaoRadar(d: JSONObject, nav: Nav) {
         val v = n?.num(campo)
         when {
             n == null || v == null -> Item(m, Estado.SEM_DADO, "sem leitura desta noite")
-            suspeitoDe(m)(n) -> Item(m, Estado.SEM_DADO, if (m == Metrica.SONO) "registro contraditório" else "leitura suspeita")
+            suspeitoDe(m)(n) -> Item(m, Estado.SEM_DADO, if (m == Metrica.SONO) "dados inconsistentes" else "leitura suspeita")
             else -> {
                 val va = variacao(v, normalDe(m, normais), m)
                 Item(m, va?.estado ?: Estado.NEUTRO, "${valorFmt(v, m)}${if (m.unidade.isNotEmpty() && m != Metrica.SONO) " ${m.unidade}" else ""} · ${va?.texto ?: "sem referência"}")
@@ -168,10 +168,10 @@ private fun CartaoRadar(d: JSONObject, nav: Nav) {
     val semDado = itens.count { it.estado == Estado.SEM_DADO }
     val base = normais?.num("base")?.roundToInt() ?: 0
     Cartao {
-        CabecalhoCartao("Radar de saúde · noite de hoje", Icons.Rounded.Radar, T.TextoSec)
+        CabecalhoCartao("Tendências pessoais · noite de hoje", Icons.Rounded.Radar, T.TextoSec)
         Row(horizontalArrangement = Arrangement.spacedBy(T.e4)) {
-            Estatistica("$estaveis", "estáveis", cor = T.Primaria)
-            Estatistica("$atencao", if (atencao == 1) "merece atenção" else "merecem atenção", cor = if (atencao > 0) T.Atencao else T.TextoSec)
+            Estatistica("$estaveis", "no seu padrão", cor = T.Primaria)
+            Estatistica("$atencao", "fora do seu padrão", cor = if (atencao > 0) T.Atencao else T.TextoSec)
             Estatistica("$semDado", "sem dado confiável", cor = T.TextoSec)
         }
         itens.forEach { i ->
@@ -189,7 +189,7 @@ private fun CartaoRadar(d: JSONObject, nav: Nav) {
         }
         TextoSec(
             (if (base < 7) "Referência provisória ($base de 7 noites). " else "") +
-                "Desvio da sua média pessoal não é anormalidade clínica; \"sem dado confiável\" é problema de coleta, não do corpo.",
+                "Compara só com você: estar no seu padrão não quer dizer que está tudo bem, e resultados de triagem aparecem à parte. Desvio da sua média pessoal não é anormalidade clínica; \"sem dado confiável\" é problema de coleta, não do corpo.",
             estilo = T.Legenda,
         )
     }
@@ -284,12 +284,12 @@ private fun CartaoCorpo(d: JSONObject) {
 }
 
 @Composable
-private fun CartaoMonitor(d: JSONObject) {
+internal fun CartaoMonitor(d: JSONObject) {
     Cartao {
         CabecalhoCartao("Samsung Health Monitor", Icons.Rounded.MonitorHeart, T.Vfc)
         val ap = d.optJSONObject("apneia")
         LinhaInfo(
-            "Apneia do sono",
+            "Apneia do sono (último resultado)",
             when (ap?.txt("sinal")) { "DETECTED" -> "sinais detectados"; "NOT_DETECTED" -> "sem sinais"; null -> "não feito"; else -> "inconclusivo" },
             if (ap?.txt("sinal") == "DETECTED") T.Alerta else T.Texto,
         )
@@ -297,6 +297,12 @@ private fun CartaoMonitor(d: JSONObject) {
         val ritmo = d.optInt("ritmo_irregular")
         LinhaInfo("Ritmo irregular (último ano)", if (ritmo > 0) "$ritmo aviso(s)" else "nenhum aviso", if (ritmo > 0) T.Alerta else T.Texto)
         if (ap?.txt("sinal") == "DETECTED" || ritmo > 0) TextoSec("Leve esse resultado ao médico.", cor = T.Alerta, estilo = T.Legenda)
+        // histórico: todo resultado positivo continua aqui, inclusive os já avaliados
+        d.optJSONArray("achados").objetos().forEach { a ->
+            TextoSec("${tituloAchado(a.txt("tipo"), a.txt("sinal"))} · ${a.optString("fonte")} · ${diaDe(a.txt("registrado_em"))}", cor = T.Texto)
+            TextoSec(estadoAchado(a.optString("estado"), a.txt("informado_em")?.let { diaDe(it) }) ?: "Pendente de avaliação", estilo = T.Legenda)
+            a.txt("nota")?.let { TextoSec("Orientação anotada: $it", estilo = T.Legenda) }
+        }
     }
 }
 

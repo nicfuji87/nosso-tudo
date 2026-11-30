@@ -1,5 +1,6 @@
 "use client";
 
+import { tempoDetectado } from "@/lib/saude/achados";
 import { useState, useTransition } from "react";
 import { Check, X, Info, Sparkles, Scissors, Clock, Smartphone, TrendingDown } from "lucide-react";
 import { toast } from "sonner";
@@ -114,7 +115,7 @@ function Sugestao({ t }: { t: Treino }) {
         <p className="text-body-sm font-semibold">
           Possível treino · {quando(t.inicio)}, {hora(t.inicio)}–{hora(t.fim)}
         </p>
-        <p className="tabular text-caption text-muted-foreground">{t.minutos} min · média {t.fcMedia} · pico {t.fcMax} bpm</p>
+        <p className="tabular text-caption text-muted-foreground">{tempoDetectado({ ...t, semLeitura: t.semLeitura ?? null })} · média {t.fcMedia} · pico {t.fcMax} bpm</p>
       </div>
       <div className="mt-3"><BarraZonas t={t} /></div>
 

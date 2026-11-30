@@ -14,6 +14,7 @@ import { TreinosSaude } from "@/components/saude/treinos-saude";
 import { DiarioSaude } from "@/components/saude/diario-saude";
 import { RadarSaude } from "@/components/saude/radar-saude";
 import { SamsungSaude } from "@/components/saude/samsung-saude";
+import { AchadosSaude } from "@/components/saude/achados-saude";
 import { ProntidaoSaude } from "@/components/saude/prontidao-saude";
 import { cn } from "@/lib/utils";
 
@@ -311,6 +312,8 @@ export default async function SaudePage() {
         </div>
       </header>
 
+      <AchadosSaude achados={p.achados} />
+
       {/* Insights + indicadores */}
       <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
         <Cartao titulo="O que os seus dados dizem" subtitulo={`observações sem diagnóstico · ${ALGORITMOS.insights}`}
@@ -341,7 +344,7 @@ export default async function SaudePage() {
       {/* Samsung Health (celular) */}
       <Cartao titulo="Samsung Health" subtitulo="pelo app Saúde NT do celular · sono, SpO₂, temperatura, Energy Score, passos, composição corporal e Health Monitor"
         acao={<Smartphone className="size-5 text-muted-foreground" />}>
-        <SamsungSaude s={p.samsung} />
+        <SamsungSaude s={p.samsung} sonoInconsistente={p.prontidao?.sono.estado === "contraditorio"} />
       </Cartao>
 
       {/* Batimento 24 h */}
