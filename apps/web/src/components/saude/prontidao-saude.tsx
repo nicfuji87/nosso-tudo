@@ -3,9 +3,9 @@ import { cn } from "@/lib/utils";
 import type { Prontidao } from "@/lib/saude/dados";
 
 const NIVEL = {
-  alto: { titulo: "Pode puxar hoje", cor: "#3F9B52" },
-  moderado: { titulo: "Treino moderado", cor: "#D9A21B" },
-  baixo: { titulo: "Dia de pegar leve", cor: "#E5536A" },
+  alto: { titulo: "Dentro do seu padrão", cor: "#3F9B52" },
+  moderado: { titulo: "Um pouco abaixo do seu padrão", cor: "#D9A21B" },
+  baixo: { titulo: "Abaixo do seu padrão", cor: "#E5536A" },
 } as const;
 
 /** Anel com a nota do dia (0–100). */
@@ -76,7 +76,7 @@ export function ProntidaoSaude({ p, recuperacoes }: { p: Prontidao | null; recup
           <Anel valor={p.score} cor={cor} />
           <div>
             <p className="text-h4 font-semibold" style={{ color: cor }}>
-              {n?.titulo ?? "Sem noite medida"}
+              {n?.titulo ?? "Dados insuficientes hoje"}
               {p.notaProvisoria && <span className="ml-2 align-middle text-caption font-medium text-warning">provisória</span>}
             </p>
             <ul className="mt-1 space-y-0.5 text-caption text-muted-foreground">
