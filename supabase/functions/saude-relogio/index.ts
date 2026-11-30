@@ -208,13 +208,16 @@ const h2 = (min: number) => Math.round((min / 60) * 100) / 100;
 const diaLocal = (d: string | number | Date) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(d));
 
-/** Grava a prontidão no histórico só quando muda (nota, confiança ou versão do algoritmo). */
+/** Grava a prontidão no histórico só quando muda (nota, confiança, estado da nota ou versão do algoritmo). */
 async function registrarProntidao(admin: SupabaseClient, ws: string, p: Record<string, unknown> | null) {
   if (!p || typeof p.dia !== "string") return;
   const score = nnum(p.score);
-  const { data } = await admin.from("saude_prontidao_hist").select("score, confianca, algoritmo")
+  const { data } = await admin.from("saude_prontidao_hist").select("score, confianca, algoritmo, entradas")
     .eq("workspace_id", ws).eq("dia", p.dia).order("calculado_em", { ascending: false }).limit(1).maybeSingle();
-  if (data && data.score === score && data.confianca === (p.confianca ?? null) && data.algoritmo === p.algoritmo) return;
+  // v16: provisória → final com a mesma nota também é mudança (30/11 o histórico parou às 02:49)
+  const estado = (e: unknown) => (e as L | null)?.estado_nota ?? null;
+  if (data && data.score === score && data.confianca === (p.confianca ?? null) && data.algoritmo === p.algoritmo &&
+    estado(data.entradas) === estado(p.entradas)) return;
   await admin.from("saude_prontidao_hist").insert({
     workspace_id: ws, dia: p.dia, algoritmo: String(p.algoritmo ?? ""), score, nivel: p.nivel ?? null,
     confianca: p.confianca ?? null, entradas: p.entradas ?? {},
