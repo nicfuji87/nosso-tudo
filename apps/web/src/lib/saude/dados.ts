@@ -1,4 +1,5 @@
 import { mapearAchados, type Achado, type Avaliacao } from "@/lib/saude/achados";
+import { acharRelogio, consultasComErro, lerBase, semMedirDesde, type BaseRef } from "@/lib/saude/painel";
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 
@@ -10,12 +11,12 @@ import { createClient } from "@/lib/supabase/server";
  * O PostgREST corta em 1000 linhas — por isso `paginar`.
  *
  * Algoritmos versionados (a interpretação de dados antigos não muda em silêncio):
- *   noites-v6 · treino-v1 · samsung-v1 · radar-v2 · prontidao-v1 · recuperacao-v1 (SQL) · padrao-v1 e insights-v3 (aqui)
+ *   noites-v8 · treino-v1 · samsung-v1 · radar-v2 · prontidao-v2 · recuperacao-v1 (SQL) · padrao-v1 e insights-v3 (aqui)
  */
 
 export const ALGORITMOS = {
-  noites: "noites-v7", treino: "treino-v1", samsung: "samsung-v1", padrao: "padrao-v1", radar: "radar-v2", insights: "insights-v3",
-  prontidao: "prontidao-v1", recuperacao: "recuperacao-v1",
+  noites: "noites-v8", treino: "treino-v1", samsung: "samsung-v1", padrao: "padrao-v1", radar: "radar-v2", insights: "insights-v3",
+  prontidao: "prontidao-v2", recuperacao: "recuperacao-v1",
 } as const;
 export const NOITES_BASE = 28; // linha de base pessoal completa
 export const NOITES_MIN_COMPARAR = 7; // antes disso não há "seu normal" para comparar
@@ -119,6 +120,8 @@ export interface RadarNoite {
 /** Nota do dia (prontidao-v1, função SQL saude_prontidao). Não é diagnóstico. */
 export interface Prontidao {
   score: number | null;
+  /** noites de referência por indicador (saude25); null = servidor anterior */
+  base: BaseRef | null;
   nivel: "alto" | "moderado" | "baixo" | null;
   /** saude25; null = servidor anterior */
   avaliacao: Avaliacao | null;
@@ -198,6 +201,10 @@ export interface Qualidade {
 }
 
 export interface PainelSaude {
+  /** consultas que falharam: a tela avisa em vez de mostrar "sem dados" */
+  falhas: string[];
+  /** o aparelho de pulso (dispositivos também traz o celular) */
+  relogio: Dispositivo | null;
   dispositivos: Dispositivo[];
   bpm24h: PontoBpm[];
   ultimoBpm: { bpm: number; minuto: string } | null;
@@ -319,7 +326,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
         .order("minuto", { ascending: true })
         .range(de, ate),
     ),
-    supabase.from("saude_vfc_janelas").select("inicio", { count: "exact", head: true }).eq("workspace_id", workspaceId).gte("inicio", desde24h),
+    supabase.from("saude_vfc_janelas").select("inicio", { count: "exact", head: true }).eq("workspace_id", workspaceId).gte("inicio", desde24h).gte("cobertura", 0.8),
     supabase.from("saude_registros").select("id, ts, tipo, valor").eq("workspace_id", workspaceId).order("ts", { ascending: false }).limit(60),
     supabase.from("saude_ecgs").select("id, ts, duracao_s, hz").eq("workspace_id", workspaceId).order("ts", { ascending: false }).limit(10),
     supabase.rpc("saude_noites", { p_workspace_id: workspaceId, p_dias: 35, p_tz: tz }),
@@ -374,6 +381,12 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       };
     })() : null,
   }));
+
+  const relogio = acharRelogio(dispositivos);
+  const falhas = consultasComErro({
+    aparelhos: disp, "janelas de VFC": vfc24, registros: regs, ECG: ecgs, noites: noitesR, "treinos detectados": treinosR, "diário": eventosR, radar: radarR,
+    "estado do relógio": estadosR, "Samsung Health": samsungR, "medições raras": raroR, "prontidão": prontR, "achados de triagem": achadosR,
+  });
 
   // ---- batimento 24 h
   const bpm24h: PontoBpm[] = bpm.map((b) => ({ minuto: b.minuto, bpm: Math.round(b.bpm_medio), min: b.bpm_min, max: b.bpm_max }));
@@ -619,8 +632,8 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       }
     }
     if (aberto) {
-      const ainda = tipo === "carregando" ? dispositivos[0]?.carregando !== false : dispositivos[0]?.noPulso === false;
-      if (ainda) trechos.push({ tipo, inicio: aberto.ts, fim: agoraIso, bateriaInicio: aberto.bateria, bateriaFim: dispositivos[0]?.bateria ?? null, emAndamento: true });
+      const ainda = tipo === "carregando" ? relogio?.carregando !== false : relogio?.noPulso === false;
+      if (ainda) trechos.push({ tipo, inicio: aberto.ts, fim: agoraIso, bateriaInicio: aberto.bateria, bateriaFim: relogio?.bateria ?? null, emAndamento: true });
     }
   };
   abrir("carregando", "desconectado");
@@ -656,8 +669,8 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
   const velocidades = cargas.map((t) => (t.bateriaFim! - t.bateriaInicio!) / Math.max(1, (ms(t.fim) - ms(t.inicio)) / 60_000)).filter((v) => v > 0);
   const pctPorMin = velocidades.length ? velocidades.reduce((x, y) => x + y, 0) / velocidades.length : null;
   const bateria: Bateria = {
-    atual: dispositivos[0]?.bateria ?? null,
-    carregando: dispositivos[0]?.carregando ?? null,
+    atual: relogio?.bateria ?? null,
+    carregando: relogio?.carregando ?? null,
     consumoHora: consumoHora != null ? Math.round(consumoHora * 10) / 10 : null,
     autonomiaHoras: consumoHora ? Math.round(100 / consumoHora) : null,
     ultimaCarga,
@@ -666,7 +679,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
   };
 
   // ---- qualidade dos dados
-  const ultimoEnvio = dispositivos.map((d) => d.ultimoEnvioEm).filter(Boolean).sort().at(-1) ?? null;
+  const ultimoEnvio = relogio?.ultimoEnvioEm ?? null;
   const qualidade: Qualidade = {
     minutos24h: bpm24h.length,
     semMedir: { carregando: minutosEm("carregando"), foraDoPulso: minutosEm("fora_do_pulso"), semExplicacao: minutosEm("sem_leitura") },
@@ -677,7 +690,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
 
   // ---- insights-v1: frases curtas, honestas, sem diagnóstico; nunca suprimem um desvio
   const insights: Insight[] = [];
-  const rel = dispositivos[0];
+  const rel = relogio;
   // celular parado: sem ele, sono, SpO₂ e treinos do Samsung Health não chegam
   const celular = acharCelular(dispositivos);
   if (celular) {
@@ -694,11 +707,12 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       });
     }
   }
-  // no pulso, fora do carregador, mas sem batimento há > 15 min: o sensor da Samsung parou de entregar dados
-  if (rel && rel.noPulso === true && !rel.carregando && rel.ultimaLeituraEm && agora - ms(rel.ultimaLeituraEm) > 15 * 60_000) {
+  // no pulso, fora do carregador, mas já sem batimento quando enviou: o sensor da Samsung parou de entregar dados
+  const paradoDesde = semMedirDesde(rel);
+  if (rel && paradoDesde) {
     insights.push({
       id: "sem-medir", tom: "atencao",
-      titulo: `Relógio no pulso, mas sem medir desde ${horaLocal(rel.ultimaLeituraEm, tz)}`,
+      titulo: `Relógio no pulso, mas sem medir desde ${horaLocal(paradoDesde, tz)}`,
       texto: (rel.versao && rel.versao >= "0.9.1"
         ? "O app tenta religar o sensor sozinho a cada 10 min. "
         : "Abra o Saúde NT no relógio para religar o sensor (a versão 0.9.1 faz isso sozinha). ") +
@@ -771,11 +785,13 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       });
     }
   }
-  if (noitesValidas.length < NOITES_BASE) {
+  const base = lerBase((prontR.data as Record<string, unknown> | null)?.entradas);
+  if (base ? Math.min(base.fc, base.vfc) < 21 : noitesValidas.length < NOITES_BASE) {
     insights.push({
       id: "calibrando", tom: "neutro",
-      titulo: `Conhecendo o seu normal: ${noitesValidas.length}/${NOITES_BASE} noites`,
-      texto: noitesValidas.length < NOITES_MIN_COMPARAR
+      titulo: base ? `Conhecendo o seu normal: ${base.fc} noites de FC e ${base.vfc} de VFC` : `Conhecendo o seu normal: ${noitesValidas.length}/${NOITES_BASE} noites`,
+      texto: base ? "Noites válidas para comparação, sem as de doença. A referência é provisória até 21 de cada: trate os desvios como observação."
+        : noitesValidas.length < NOITES_MIN_COMPARAR
         ? `As comparações com o seu normal começam com ${NOITES_MIN_COMPARAR} noites medidas (≥ 3 h com o relógio). Até lá, os números aparecem sem julgamento.`
         : "Já dá para comparar, mas a linha de base ainda está se firmando — trate os desvios como observação.",
     });
@@ -792,7 +808,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
     noites, ultimaNoite, noitesBase: noitesValidas.length, desvioFc, desvioVfc, desvioTemp, radar, placar,
     treinos, carga7d, carga7dAnterior, eventos, registros, malEstares,
     ecgs: (ecgs.data ?? []).map((e) => ({ id: e.id, ts: e.ts, duracaoS: e.duracao_s, hz: e.hz })),
-    qualidade, insights, linhaDoTempo, bateria, samsung, achados: mapearAchados(achadosR),
+    qualidade, insights, linhaDoTempo, bateria, samsung, achados: mapearAchados(achadosR), falhas, relogio,
     prontidao: (() => {
       const x = prontR.data as Record<string, unknown> | null;
       if (!x || typeof x !== "object") return null;
@@ -800,6 +816,7 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
       const s = (x.sono ?? {}) as Record<string, string | number | null>;
       return {
         score: typeof x.score === "number" ? x.score : null,
+        base,
         nivel: (x.nivel as Prontidao["nivel"]) ?? null,
         avaliacao: (x.avaliacao as Prontidao["avaliacao"]) ?? null,
         calibrando: !!x.calibrando,

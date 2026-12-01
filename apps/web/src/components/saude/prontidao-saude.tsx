@@ -1,4 +1,5 @@
 import { BedDouble, Gauge, HeartPulse, TrendingDown } from "lucide-react";
+import { marcaFator } from "@/lib/saude/painel";
 import { cn } from "@/lib/utils";
 import { tituloProntidao } from "@/lib/saude/achados";
 import type { Prontidao } from "@/lib/saude/dados";
@@ -36,7 +37,7 @@ function Recuperacao({ lista }: { lista: { ts: string; modalidade: string | null
   return (
     <div className="rounded-xl border border-border/70 p-3">
       <p className="flex items-center gap-1.5 text-caption font-medium text-muted-foreground">
-        <TrendingDown className="size-3.5 text-[#E5536A]" /> Recuperação pós-treino
+        <TrendingDown className="size-3.5 text-[#E5536A]" /> Queda estimada da FC após exercício
       </p>
       <div className="mt-2 flex h-10 items-end gap-1" role="img"
         aria-label={ultimas.map((x) => `${x.modalidade ?? "treino"}: caiu ${x.queda1} bpm em 1 min`).join("; ")}>
@@ -46,7 +47,7 @@ function Recuperacao({ lista }: { lista: { ts: string; modalidade: string | null
         ))}
       </div>
       <p className="tabular mt-1 text-caption text-muted-foreground">
-        cai em média <span className="font-semibold text-foreground">{media} bpm</span> no 1º minuto · quanto mais, melhor o condicionamento
+        cai em média <span className="font-semibold text-foreground">{media} bpm</span> no 1º minuto · estimativa pelo pulso; varia com o esforço e a pausa
       </p>
     </div>
   );
@@ -83,8 +84,8 @@ export function ProntidaoSaude({ p, recuperacoes }: { p: Prontidao | null; recup
             <ul className="mt-1 space-y-0.5 text-caption text-muted-foreground">
               {p.fatores.length ? p.fatores.map((f) => (
                 <li key={`${f.sinal}-${f.texto}`} className="tabular">
-                  <span className={cn("font-semibold", f.aviso || f.efeito <= -10 ? "text-warning" : f.efeito < 0 ? "text-foreground" : "text-success")}>
-                    {f.aviso ? "!" : f.efeito < 0 ? `−${-f.efeito}` : "ok"}
+                  <span className={cn("font-semibold", f.aviso ? "text-warning" : p.score == null ? "text-muted-foreground" : f.efeito <= -10 ? "text-warning" : f.efeito < 0 ? "text-foreground" : "text-success")}>
+                    {marcaFator(f, p.score != null)}
                   </span>{" "}· {f.texto}
                 </li>
               )) : <li>Durma com o relógio para a nota sair de manhã.</li>}

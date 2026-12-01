@@ -7,6 +7,7 @@ import { contarMinimas, textoEstado, tituloAchado } from "@/lib/saude/achados";
 import { getRelatorioSaude } from "@/lib/saude/relatorio";
 import { MiniBpm } from "@/components/saude/graficos-saude";
 import { EcgTracado } from "@/components/saude/ecg-tracado";
+import { ALGORITMOS } from "@/lib/saude/dados";
 import { BotaoImprimir } from "@/components/saude/botao-imprimir";
 
 export const metadata: Metadata = { title: "Relatório de saúde · Nosso Tudo" };
@@ -246,7 +247,7 @@ export default async function RelatorioSaudePage({ searchParams }: { searchParam
       </Secao>
 
       <footer className="border-t border-border/70 pt-4 text-caption text-muted-foreground">
-        Nosso Tudo · módulo Saúde · algoritmos: noites-v4, treino-v1, radar-v1. Em dor no peito, desmaio ou falta de ar, procure atendimento.
+        Nosso Tudo · módulo Saúde · algoritmos: {ALGORITMOS.noites}, {ALGORITMOS.treino}. Em dor no peito, desmaio ou falta de ar, procure atendimento.
       </footer>
     </main>
   );

@@ -8,7 +8,7 @@ import type { Prontidao } from "@/lib/saude/dados";
 
 const apneia = (estado: Achado["estado"] = "pendente"): Achado => ({ uid: "apneia:1", tipo: "apneia", sinal: "DETECTED", registradoEm: "2026-10-05T10:15:00Z", fonte: "Samsung Health Monitor", estado, informadoEm: null, nota: null });
 const prontidao = (score: number | null, nivel: Prontidao["nivel"], avaliacao: Avaliacao | null): Prontidao => ({
-  score, nivel, avaliacao, calibrando: false, fatores: [], notaProvisoria: false, carga: { aguda: 0, cronicaSemana: null, razao: null },
+  score, nivel, avaliacao, base: null, calibrando: false, fatores: [], notaProvisoria: false, carga: { aguda: 0, cronicaSemana: null, razao: null },
   sono: { horas: null, estado: null, fonte: null, acordar: null, deitar: null, regularidadeMin: null, noites: 0 },
 });
 
