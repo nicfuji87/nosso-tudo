@@ -16,6 +16,7 @@ import { RadarSaude } from "@/components/saude/radar-saude";
 import { SamsungSaude } from "@/components/saude/samsung-saude";
 import { AchadosSaude } from "@/components/saude/achados-saude";
 import { ProntidaoSaude } from "@/components/saude/prontidao-saude";
+import { semMedirDesde } from "@/lib/saude/painel";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Saúde · Nosso Tudo" };
@@ -49,17 +50,27 @@ function Cartao({ titulo, subtitulo, children, className, acao }: {
   );
 }
 
+/** Consulta que falhou não pode parecer ausência de dados. */
+function AvisoFalhas({ falhas }: { falhas: string[] }) {
+  if (!falhas.length) return null;
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded-2xl border border-warning/40 bg-warning/10 p-4 text-body-sm">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" />
+      <span>Não foi possível carregar: {falhas.join(", ")}. Os seus dados continuam salvos; recarregue a página. O que falta abaixo é falha de leitura, não ausência de dados.</span>
+    </p>
+  );
+}
+
 /** Estado do relógio: no pulso / carregando / bateria / sincronização. */
 function EstadoRelogio({ p }: { p: PainelSaude }) {
-  const d = p.dispositivos[0];
+  const d = p.relogio;
   if (!d) return null;
-  const ultimoEnvio = p.dispositivos.map((x) => x.ultimoEnvioEm).filter(Boolean).sort().at(-1) ?? null;
+  const ultimoEnvio = d.ultimoEnvioEm;
   const recente = ultimoEnvio && Date.now() - new Date(ultimoEnvio).getTime() < 90 * 60_000;
-  // no pulso mas sem leitura há > 15 min: o sensor parou (o relógio 0.9.1 religa sozinho)
-  const semMedir = d.noPulso === true && !d.carregando && d.ultimaLeituraEm != null
-    && Date.now() - new Date(d.ultimaLeituraEm).getTime() > 15 * 60_000;
+  // já sem leitura quando enviou: o sensor parou (o relógio 0.9.1 religa sozinho)
+  const semMedir = semMedirDesde(d);
   const estado =
-    semMedir ? { txt: `No pulso · sem medir desde ${horaLocal(d.ultimaLeituraEm!, TZ)}`, cor: "bg-warning" }
+    semMedir ? { txt: `No pulso · sem medir desde ${horaLocal(semMedir, TZ)}`, cor: "bg-warning" }
     : d.noPulso === true ? { txt: "No pulso · medindo", cor: "bg-success" }
     : d.carregando ? { txt: "No carregador", cor: "bg-warning" }
     : d.noPulso === false ? { txt: "Fora do pulso", cor: "bg-muted-foreground" }
@@ -218,7 +229,7 @@ function CartaoBateria({ p }: { p: PainelSaude }) {
         <div>
           <p className="tabular text-h2 font-semibold tracking-tight">{b.atual != null ? `${b.atual}%` : "—"}</p>
           <p className="text-caption text-muted-foreground">
-            {b.carregando ? "carregando agora" : p.dispositivos[0]?.noPulso ? "no pulso, medindo" : "fora do pulso"}
+            {b.carregando ? "carregando agora" : p.relogio?.noPulso ? "no pulso, medindo" : "fora do pulso"}
           </p>
         </div>
         <div className="text-right">
@@ -258,6 +269,7 @@ export default async function SaudePage() {
   const p = await getPainelSaude(workspace.id, TZ);
 
   if (p.dispositivos.length === 0) {
+    const falhou = p.falhas.includes("aparelhos");
     return (
       <div className="space-y-6">
         <div className="space-y-1">
@@ -266,7 +278,7 @@ export default async function SaudePage() {
             Batimento, VFC, treinos, noites e diário do seu Galaxy Watch, num só lugar. Não é diagnóstico: serve para perceber padrões.
           </p>
         </div>
-        <ConectarRelogio />
+        {falhou ? <AvisoFalhas falhas={p.falhas} /> : <ConectarRelogio />}
       </div>
     );
   }
@@ -312,6 +324,8 @@ export default async function SaudePage() {
         </div>
       </header>
 
+      <AvisoFalhas falhas={p.falhas} />
+
       <AchadosSaude achados={p.achados} />
 
       {/* Insights + indicadores */}
@@ -329,8 +343,9 @@ export default async function SaudePage() {
             rodape={p.desvioVfc ? <Delta d={p.desvioVfc} unidade="ms" inverso pct /> : p.ultimaNoite ? `${p.ultimaNoite.janelas} janelas` : "RMSSD da madrugada"} />
           <Kpi icone={Flame} cor="#F08A3C" rotulo="Carga 7 dias" valor={String(p.carga7d)}
             rodape={varCarga != null ? `${varCarga >= 0 ? "+" : ""}${varCarga}% vs. semana anterior` : `${p.treinos.filter((t) => Date.now() - new Date(t.inicio).getTime() < 7 * 86_400_000).length} treinos`} />
-          <Kpi icone={Gauge} cor="#3F9B52" rotulo="Linha de base" valor={`${Math.min(p.noitesBase, NOITES_BASE)}/${NOITES_BASE}`}
-            rodape={p.noitesBase < NOITES_MIN_COMPARAR ? `compara a partir de ${NOITES_MIN_COMPARAR} noites` : p.noitesBase < NOITES_BASE ? "em calibração" : "pronta"} />
+          <Kpi icone={Gauge} cor="#3F9B52" rotulo="Noites de referência"
+            valor={p.prontidao?.base ? `${p.prontidao.base.fc} · ${p.prontidao.base.vfc}` : `${Math.min(p.noitesBase, NOITES_BASE)}/${NOITES_BASE}`}
+            rodape={p.prontidao?.base ? "FC · VFC, sem as de doença" : p.noitesBase < NOITES_MIN_COMPARAR ? `compara a partir de ${NOITES_MIN_COMPARAR} noites` : p.noitesBase < NOITES_BASE ? "em calibração" : "pronta"} />
         </div>
       </div>
 
@@ -392,14 +407,14 @@ export default async function SaudePage() {
           <div className="space-y-4">
             <Medidor rotulo="Batimento medido (24 h)" valor={p.qualidade.minutos24h} total={1440}
               sufixo={`${Math.floor(p.qualidade.minutos24h / 60)} h ${p.qualidade.minutos24h % 60} min · ${Math.round(p.qualidade.cobertura24h * 100)}%`} />
-            <Medidor rotulo="Janelas de VFC válidas (24 h)" valor={p.qualidade.janelasVfc24h} total={96} sufixo={`${p.qualidade.janelasVfc24h}`} />
+            <Medidor rotulo="Janelas de VFC com 80% ou mais dos batimentos (24 h)" valor={p.qualidade.janelasVfc24h} total={96} sufixo={`${p.qualidade.janelasVfc24h}`} />
             <Medidor rotulo="Temperatura da pele (última noite)" valor={p.noites.at(-1)?.fonteTemp === "samsung" ? 120 : p.noites.at(-1)?.janelasTemp ?? 0} total={120}
               sufixo={p.noites.at(-1)?.fonteTemp === "samsung"
                 ? "o relógio não gravou · usando a do Samsung Health"
                 : `${p.noites.at(-1)?.janelasTemp ?? 0} janelas de 5 min`} />
             {(() => {
-              const t = p.dispositivos[0]?.diagnostico?.tipos;
-              const erro = p.dispositivos[0]?.diagnostico?.erro;
+              const t = p.relogio?.diagnostico?.tipos;
+              const erro = p.relogio?.diagnostico?.erro;
               if (!t && !erro) return null;
               return (
                 <p className="text-caption text-muted-foreground">
@@ -412,7 +427,7 @@ export default async function SaudePage() {
                 </p>
               );
             })()}
-            <Medidor rotulo="Noites na linha de base" valor={p.noitesBase} total={NOITES_BASE} sufixo={`${p.noitesBase}/${NOITES_BASE}`} />
+            <Medidor rotulo="Noites com batimento (35 dias)" valor={p.noitesBase} total={35} sufixo={`${p.noitesBase} de 35`} />
             {(p.qualidade.semMedir.carregando + p.qualidade.semMedir.foraDoPulso + p.qualidade.semMedir.semExplicacao) > 0 && (
               <div className="text-caption text-muted-foreground">
                 <p className="font-medium text-foreground">Sem medir nas últimas 24 h</p>
@@ -452,7 +467,7 @@ export default async function SaudePage() {
           <p className="mt-3 text-caption text-muted-foreground">Para mostrar ao médico, use o ECG do Samsung Health Monitor (registrado na Anvisa).</p>
         </Cartao>
         <div className="space-y-4">
-          <Cartao titulo="Relógio e bateria" subtitulo={p.dispositivos[0]?.versao ? `app ${p.dispositivos[0].versao} · bateria-v1` : undefined}
+          <Cartao titulo="Relógio e bateria" subtitulo={p.relogio?.versao ? `app ${p.relogio.versao} · bateria-v1` : undefined}
             acao={<BatteryMedium className="size-5 text-[#3F9B52]" />}>
             <CartaoBateria p={p} />
             <div className="mt-5 border-t border-border/70 pt-3">

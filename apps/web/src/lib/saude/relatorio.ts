@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mapearAchados, type Achado } from "@/lib/saude/achados";
+import { acharRelogio } from "@/lib/saude/painel";
 import type { PontoBpm } from "@/lib/saude/dados";
 
 /**
@@ -39,7 +40,7 @@ export async function getRelatorioSaude(workspaceId: string, dias = 30, tz = "Am
   const desde = new Date(Date.now() - dias * 86_400_000).toISOString();
 
   const [disp, noitesR, eventosR, regsR, ecgsR, achadosR, sonoR] = await Promise.all([
-    supabase.from("saude_dispositivos").select("nome, versao_app").eq("workspace_id", workspaceId).is("revogado_em", null).limit(1),
+    supabase.from("saude_dispositivos").select("nome, modelo, versao_app").eq("workspace_id", workspaceId).is("revogado_em", null),
     supabase.rpc("saude_noites", { p_workspace_id: workspaceId, p_dias: dias, p_tz: tz }),
     supabase.from("saude_eventos").select("id, tipo, inicio, fim, detalhes, nota, descartado").eq("workspace_id", workspaceId)
       .gte("inicio", desde).order("inicio", { ascending: false }).limit(500),
@@ -123,7 +124,7 @@ export async function getRelatorioSaude(workspaceId: string, dias = 30, tz = "Am
     ].filter(Boolean).join(" · "),
   }));
 
-  const d = disp.data?.[0];
+  const d = acharRelogio(disp.data ?? []);
   return {
     dias, geradoEm: new Date().toISOString(), noites, achados: mapearAchados(achadosR), malEstares, ortostaticos, ecgs, treinos, diario,
     relogio: d ? { nome: d.nome, versao: d.versao_app } : null,
