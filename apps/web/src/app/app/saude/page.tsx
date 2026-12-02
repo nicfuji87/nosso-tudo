@@ -329,7 +329,7 @@ export default async function SaudePage() {
       <AchadosSaude achados={p.achados} />
 
       {/* Insights + indicadores */}
-      <div className="grid gap-4 lg:grid-cols-[1.15fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.15fr_1fr]">
         <Cartao titulo="O que os seus dados dizem" subtitulo={`observações sem diagnóstico · ${ALGORITMOS.insights}`}
           acao={<Sparkles className="size-5 text-[#8B6CE0]" />}>
           <Insights lista={p.insights} />
@@ -384,7 +384,7 @@ export default async function SaudePage() {
       </Cartao>
 
       {/* Noites + qualidade */}
-      <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
         <Cartao titulo="Noites" subtitulo={`sono do Samsung Health (ou estimado pelo batimento) · repouso = menor média de 30 min · VFC e pele = mediana dentro do sono · ${ALGORITMOS.noites}`}
           acao={sonoUltima ? (
             <span className="tabular inline-flex items-center gap-1.5 rounded-full bg-[#6E7FE0]/10 px-3 py-1 text-caption font-medium text-[#5566C8]">
@@ -450,7 +450,7 @@ export default async function SaudePage() {
       </Cartao>
 
       {/* ECG + relógios */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <Cartao titulo="ECG do relógio" subtitulo="medição de 30 s pelo app Saúde NT · para estudo, não para diagnóstico" acao={<Activity className="size-5 text-[#E5536A]" />}>
           {p.ecgs.length ? (
             <ul className="divide-y divide-border/70">
