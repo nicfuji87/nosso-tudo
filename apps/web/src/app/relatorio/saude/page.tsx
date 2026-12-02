@@ -66,7 +66,7 @@ export default async function RelatorioSaudePage({ searchParams }: { searchParam
         <Link href="/app/saude" className="inline-flex items-center gap-1.5 text-body-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" /> Voltar ao painel
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {[7, 30, 90].map((d) => (
             <Link key={d} href={`/relatorio/saude?dias=${d}`}
               className={`rounded-full border px-3 py-1 text-caption ${d === dias ? "border-foreground bg-foreground text-background" : "border-border hover:bg-secondary"}`}>

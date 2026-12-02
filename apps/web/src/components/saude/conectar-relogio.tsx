@@ -45,7 +45,7 @@ export function ConectarRelogio({ compacto = false }: { compacto?: boolean }) {
           <b>Gerar código</b>. Digite aqui as 6 letras que aparecerem.
         </p>
       </div>
-      <div className={cn("grid gap-3", compacto ? "sm:grid-cols-[1fr_1fr_auto] sm:items-end" : "text-left")}>
+      <div className={cn("grid grid-cols-1 gap-3", compacto ? "sm:grid-cols-[1fr_1fr_auto] sm:items-end" : "text-left")}>
         <div className="space-y-1.5">
           <Label htmlFor="codigo">Código do relógio</Label>
           <Input
