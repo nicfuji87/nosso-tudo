@@ -63,6 +63,9 @@ object EstadoSaude {
 
     private var app: Context? = null
 
+    /** v0.9.11: por que os IBIs ficam fora da VFC (vai no diagnóstico do envio). */
+    val diagIbi = DiagIbi()
+
     // Estado do relógio para o painel: no pulso? última leitura válida? ECG em andamento?
     @Volatile var noPulso: Boolean? = null
         private set
@@ -156,6 +159,7 @@ object EstadoSaude {
             if (pausado) { anteriorIbi = null; relogioBatimento = 0L; continue }
 
             val ibis = runCatching { dp.getValue(ValueKey.HeartRateSet.IBI_LIST) }.getOrNull().orEmpty()
+            if (hr in 30..220 && st >= 0) diagIbi.loteHr(ibis.isNotEmpty())
             if (ibis.isEmpty()) continue
             val sts = runCatching { dp.getValue(ValueKey.HeartRateSet.IBI_STATUS_LIST) }.getOrNull().orEmpty()
             val novaCadeia = relogioBatimento == 0L || ts - relogioBatimento > LACUNA_MS || relogioBatimento - ts > DESVIO_MAX_MS
@@ -205,7 +209,14 @@ object EstadoSaude {
     private fun registrarIbi(ibi: Int, status: Int, ts: Long) {
         ibiTotalRecente++
         val ant = anteriorIbi
-        val ok = status == 0 && ibi in 300..2000 && (ant == null || abs(ibi - ant).toFloat() / ant <= 0.2f)
+        val motivo = when {
+            status != 0 -> DiagIbi.Motivo.STATUS
+            ibi !in 300..2000 -> DiagIbi.Motivo.FAIXA
+            ant != null && abs(ibi - ant).toFloat() / ant > 0.2f -> DiagIbi.Motivo.SALTO
+            else -> DiagIbi.Motivo.VALIDO
+        }
+        diagIbi.ibi(motivo, status)
+        val ok = motivo == DiagIbi.Motivo.VALIDO
         if (!ok) {
             anteriorIbi = null
         } else {

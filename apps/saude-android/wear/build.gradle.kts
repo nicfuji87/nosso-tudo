@@ -14,8 +14,8 @@ android {
         applicationId = "app.nossotudo.saude.wear"
         minSdk = 30          // Wear OS 3+
         targetSdk = 36       // Wear OS 6 (One UI 8 Watch)
-        versionCode = 19
-        versionName = "0.9.10"
+        versionCode = 20
+        versionName = "0.9.11"
         // Endpoint público da Edge Function (a URL do projeto não é segredo; o relógio não leva chave nenhuma).
         buildConfigField("String", "SAUDE_URL", "\"https://ecwcqooogsvsrddwjavh.supabase.co/functions/v1/saude-relogio\"")
     }
@@ -64,4 +64,5 @@ dependencies {
 
     // testes da máquina de estados da coleta (JVM, sem relógio)
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // org.json real nos testes de JVM (o do Android é stub)
 }

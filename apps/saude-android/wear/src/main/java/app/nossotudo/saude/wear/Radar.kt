@@ -21,6 +21,10 @@ object TemperaturaNoturna {
 
     fun eNoite(agora: LocalTime = LocalTime.now()): Boolean = agora.hour >= 22 || agora.hour < 8
 
+    /** A noite a que um instante pertence: das 12h de um dia às 12h do seguinte (rótulo = dia do começo). */
+    fun noiteDe(agora: java.time.LocalDateTime = java.time.LocalDateTime.now()): java.time.LocalDate =
+        if (agora.hour < 12) agora.toLocalDate().minusDays(1) else agora.toLocalDate()
+
     private var janela = -1L
     private var soma = 0.0
     private var somaAmb = 0.0
