@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ProntidaoSaude } from "@/components/saude/prontidao-saude";
-import { acharRelogio, consultasComErro, lerBase, marcaFator, semMedirDesde } from "@/lib/saude/painel";
+import { acharRelogio, consultasComErro, horasDeSono, lerBase, marcaFator, semMedirDesde } from "@/lib/saude/painel";
 
 // dados sintéticos
 const rel = { nome: "Galaxy Watch 6", modelo: "SM-R945F", noPulso: true, carregando: false, ultimaLeituraEm: "2026-10-05T20:21:00Z", ultimoEnvioEm: "2026-10-05T20:22:00Z" };
@@ -56,5 +56,19 @@ describe("prontidão", () => {
     expect(h).toContain("Repouso 61 bpm");
     expect(h).not.toMatch(/melhor o condicionamento/);
     expect(h).toContain("Queda estimada da FC após exercício");
+  });
+});
+
+describe("noite curta", () => {
+  const n = { inicio: "2026-10-05T01:00:00Z", fim: "2026-10-05T08:15:00Z", fonte: "samsung" as string | null };
+  it("com o Samsung Health usa o tempo dormido, não o tempo na cama", () => {
+    expect(horasDeSono({ ...n, dormidoH: 4.5, estadoSono: "finalizado" })).toEqual({ horas: 4.5, dormido: true });
+  });
+  it("sono inconsistente ou sem duração dormida não vira aviso", () => {
+    expect(horasDeSono({ ...n, dormidoH: 0.7, estadoSono: "contraditorio" })).toBeNull();
+    expect(horasDeSono({ ...n, dormidoH: null, estadoSono: "parcial" })).toBeNull();
+  });
+  it("estimado pelo batimento usa a janela, avisando que é estimativa", () => {
+    expect(horasDeSono({ ...n, fonte: "batimento", dormidoH: null, estadoSono: null })).toEqual({ horas: 7.25, dormido: false });
   });
 });
