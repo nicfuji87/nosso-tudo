@@ -1,5 +1,5 @@
 import { mapearAchados, type Achado, type Avaliacao } from "@/lib/saude/achados";
-import { acharRelogio, consultasComErro, lerBase, semMedirDesde, type BaseRef } from "@/lib/saude/painel";
+import { acharRelogio, consultasComErro, horasDeSono, lerBase, semMedirDesde, type BaseRef } from "@/lib/saude/painel";
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 
@@ -776,14 +776,20 @@ export async function getPainelSaude(workspaceId: string, tz = "America/Sao_Paul
     }
   }
   const noiteHoje = noites.at(-1);
-  if (noiteHoje?.noite === hoje && noiteHoje.sonoInicio && noiteHoje.sonoFim) {
-    const h = (ms(noiteHoje.sonoFim) - ms(noiteHoje.sonoInicio)) / 3600_000;
-    if (h < 6) {
-      insights.push({
-        id: "sono-curto", tom: "neutro", titulo: `Noite curta: ~${Math.floor(h)} h ${Math.round((h % 1) * 60)} min de sono${noiteHoje.fonteSono === "samsung" ? "" : " estimado"}`,
-        texto: `${noiteHoje.fonteSono === "samsung" ? "Pelo Samsung Health" : "Pelo batimento"}, você adormeceu por volta de ${horaLocal(noiteHoje.sonoInicio, tz)} e levantou ${horaLocal(noiteHoje.sonoFim, tz)}. Noites curtas mexem no repouso e na VFC do dia seguinte.`,
-      });
-    }
+  const sonoPront = ((prontR.data as Record<string, unknown> | null)?.sono ?? {}) as Record<string, unknown>;
+  const prontDeHoje = (prontR.data as Record<string, unknown> | null)?.dia === hoje;
+  const curta = noiteHoje?.noite === hoje && noiteHoje.sonoInicio && noiteHoje.sonoFim ? horasDeSono({
+    dormidoH: prontDeHoje && typeof sonoPront.horas === "number" ? sonoPront.horas : null,
+    estadoSono: prontDeHoje && typeof sonoPront.estado === "string" ? sonoPront.estado : null,
+    inicio: noiteHoje.sonoInicio, fim: noiteHoje.sonoFim, fonte: noiteHoje.fonteSono,
+  }) : null;
+  if (noiteHoje?.sonoInicio && noiteHoje.sonoFim && curta && curta.horas < 6) {
+    const h = curta.horas;
+    insights.push({
+      id: "sono-curto", tom: "neutro",
+      titulo: `Noite curta: ~${Math.floor(h)} h ${String(Math.round((h % 1) * 60)).padStart(2, "0")} min ${curta.dormido ? "dormidos" : "de sono estimado"}`,
+      texto: `${curta.dormido ? "Pelo Samsung Health" : "Pelo batimento"}, você ficou na cama de ${horaLocal(noiteHoje.sonoInicio, tz)} a ${horaLocal(noiteHoje.sonoFim, tz)}${curta.dormido ? ", com parte desse tempo acordado" : ""}. Noites curtas mexem no repouso e na VFC do dia seguinte.`,
+    });
   }
   const base = lerBase((prontR.data as Record<string, unknown> | null)?.entradas);
   if (base ? Math.min(base.fc, base.vfc) < 21 : noitesValidas.length < NOITES_BASE) {

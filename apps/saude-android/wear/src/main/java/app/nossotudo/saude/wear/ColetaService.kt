@@ -363,6 +363,7 @@ class ColetaService : Service() {
             .put("trava_motivo", travaMotivo ?: org.json.JSONObject.NULL)
             .put("servico_min", (agora - inicioMs) / 60_000)
             .put("alarme", VigiaAlarme.diag(this))
+            .put("ibi", EstadoSaude.diagIbi.json { java.time.Instant.ofEpochMilli(it).atZone(java.time.ZoneId.systemDefault()).hour })
     }
 
     /**
@@ -409,12 +410,14 @@ class ColetaService : Service() {
         val querer = TemperaturaNoturna.eNoite() && EstadoSaude.noPulso != false && !tempSemPermissao
         // vigia da temperatura (v0.9.3): na noite de 20/11 o rastreador ficou ligado sem entregar nada.
         // Ligado, no pulso, e 15 min sem lote → desliga; no minuto seguinte liga de novo.
+        val noite = TemperaturaNoturna.noiteDe()
+        if (noite != noiteReligadas) { noiteReligadas = noite; tempReiniciada = 0; avisos.removeAll { it.startsWith("temperatura religada") } }
         if (querer && temperatura != null && EstadoSaude.noPulso == true && !Bateria.carregando(this)) {
             val desde = maxOf(TemperaturaNoturna.ultimoLoteMs, tempLigadaEm)
             if (System.currentTimeMillis() - desde > 15 * 60_000L) {
                 tempReiniciada++
                 avisos.removeAll { it.startsWith("temperatura religada") }
-                avisos += "temperatura religada ${tempReiniciada}x"
+                avisos += "temperatura religada ${tempReiniciada}x esta noite"
                 desligarTemperatura()
                 return
             }
@@ -446,6 +449,7 @@ class ColetaService : Service() {
     }
 
     private var tempLigadaEm = 0L
+    private var noiteReligadas: java.time.LocalDate? = null
 
     private fun desligarTemperatura() {
         runCatching { temperatura?.unsetEventListener() }

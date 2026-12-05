@@ -35,5 +35,16 @@ export function lerBase(entradas: unknown): BaseRef | null {
   return typeof e.base_fc === "number" && typeof e.base_vfc === "number" ? { fc: e.base_fc, vfc: e.base_vfc } : null;
 }
 
+/**
+ * Duração para o aviso de noite curta. Com o sono do Samsung Health, vale o tempo DORMIDO (o mesmo da prontidão);
+ * o tempo na cama inclui o acordado e dava números diferentes na mesma tela. Sono inconsistente não vira aviso.
+ */
+export function horasDeSono(n: { dormidoH: number | null; estadoSono: string | null; inicio: string; fim: string; fonte: string | null }): { horas: number; dormido: boolean } | null {
+  if (n.estadoSono === "contraditorio") return null;
+  if (n.fonte === "samsung" && n.dormidoH != null) return { horas: n.dormidoH, dormido: true };
+  if (n.fonte === "samsung") return null; // sessão do Samsung ainda sem duração dormida
+  return { horas: (new Date(n.fim).getTime() - new Date(n.inicio).getTime()) / 3_600_000, dormido: false };
+}
+
 /** Nomes das consultas que falharam: uma falha não pode parecer "sem dados". */
 export const consultasComErro = (rs: Record<string, { error: unknown }>): string[] => Object.entries(rs).filter(([, r]) => r.error).map(([k]) => k);
